@@ -1,0 +1,74 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to publish (e.g. v1.0.1)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  publish-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build portable source archive and SHA-256 manifests
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          TAG="${INPUT_TAG:-${GITHUB_REF_NAME}}"
+          ASSET="Cosmos-MCP-${TAG}.zip"
+          mkdir -p dist
+          git archive --format=zip --prefix="DotWeb2PC-${TAG}/" "${TAG}" -o "dist/${ASSET}"
+          (
+            cd dist
+            sha256sum "${ASSET}" > SHA256SUMS.txt
+            cp SHA256SUMS.txt "${ASSET}.sha256"
+            cat SHA256SUMS.txt
+          )
+          echo "RELEASE_TAG=${TAG}" >> "${GITHUB_ENV}"
+          echo "RELEASE_ASSET=${ASSET}" >> "${GITHUB_ENV}"
+          echo "RELEASE_SHA256=$(awk '{print $1}' dist/SHA256SUMS.txt)" >> "${GITHUB_ENV}"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          NOTES=$(cat <<EOF
+          DotWeb2PC ${RELEASE_TAG}
+
+          ### Integrity (SHA-256)
+          \`\`\`
+          ${RELEASE_SHA256}  ${RELEASE_ASSET}
+          \`\`\`
+          EOF
+          )
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" \
+              "dist/${RELEASE_ASSET}" \
+              "dist/${RELEASE_ASSET}.sha256" \
+              "dist/SHA256SUMS.txt" \
+              --clobber
+            gh release edit "${RELEASE_TAG}" --notes "${NOTES}"
+          else
+            gh release create "${RELEASE_TAG}" \
+              "dist/${RELEASE_ASSET}" \
+              "dist/${RELEASE_ASSET}.sha256" \
+              "dist/SHA256SUMS.txt" \
+              --title "DotWeb2PC ${RELEASE_TAG}" \
+              --notes "${NOTES}" \
+              --generate-notes
+          fi

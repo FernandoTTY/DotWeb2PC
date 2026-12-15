@@ -1133,7 +1133,7 @@ def register_windows_uninstall_entry(
     *,
     python_exe: Optional[str | Path] = None,
     prefix: str = "pc",
-    display_version: str = "1.0.0",
+    display_version: str = "1.0.1",
     platform_name: Optional[str] = None,
     uninstall_reg_store: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
@@ -1163,7 +1163,7 @@ def register_windows_uninstall_entry(
 
     entry_values: Dict[str, Any] = {
         "DisplayName": display_name,
-        "DisplayVersion": str(display_version or "1.0.0"),
+        "DisplayVersion": str(display_version or "1.0.1"),
         "Publisher": "WebAI2PC",
         "InstallLocation": str(st_root),
         "UninstallString": uninstall_str,
