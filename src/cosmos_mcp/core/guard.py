@@ -252,7 +252,25 @@ _CMD_TILDE_RE = re.compile(r"""(^|[\s"'=(;|&><])~(?=$|[/\\\s"');|&><])""")
 _CMD_TOKEN_RE = re.compile(r'''"([^"\r\n]{1,512})"|'([^'\r\n]{1,512})'|([^\s"'|&;<>()`]{1,512})''')
 _URL_SCHEME_RE = re.compile(r"^(?:https?|wss?|ftp|ssh|git|mailto)://|^git@", re.IGNORECASE)
 _FILE_URI_RE = re.compile(r"^file://+", re.IGNORECASE)
-_NTFS_ADS_STREAM_TYPE_RE = re.compile(r"::\$[A-Za-z0-9_]+")
+_NTFS_ADS_KNOWN_STREAM_TYPES = frozenset({
+    "$DATA",
+    "$BITMAP",
+    "$INDEX_ALLOCATION",
+    "$ATTRIBUTE_LIST",
+    "$EA",
+    "$EA_INFORMATION",
+    "$REPARSE_POINT",
+    "$SECURITY_DESCRIPTOR",
+    "$LOGGED_UTILITY_STREAM",
+})
+_NTFS_ADS_STREAM_TYPE_RE = re.compile(
+    r"::(?:\$DATA|\$BITMAP|\$INDEX_ALLOCATION|\$ATTRIBUTE_LIST|\$EA|\$EA_INFORMATION|\$REPARSE_POINT|\$SECURITY_DESCRIPTOR|\$LOGGED_UTILITY_STREAM)(?:$|:)",
+    re.IGNORECASE,
+)
+_NTFS_ADS_SINGLE_STREAM_TYPE_RE = re.compile(
+    r":(?:\$DATA|\$BITMAP|\$INDEX_ALLOCATION|\$ATTRIBUTE_LIST|\$EA|\$EA_INFORMATION|\$REPARSE_POINT|\$SECURITY_DESCRIPTOR|\$LOGGED_UTILITY_STREAM)(?:$|:)",
+    re.IGNORECASE,
+)
 _WIN_EXT_PREFIX_RE = re.compile(r"^\\\\[?.]\\(?:UNC\\)?", re.IGNORECASE)
 _WIN_DRIVE_ABS_RE = re.compile(r"^[A-Za-z]:(?:$|[\\/])")
 _UNC_ABS_RE = re.compile(r"^\\\\[A-Za-z0-9_.?-]+\\[A-Za-z0-9_.$ -]+")
@@ -826,6 +844,15 @@ def has_ntfs_ads_stream(raw_path: str, *, for_command_token: bool = False) -> bo
             return Path(base_target).exists()
         except OSError:
             return False
+
+    # Exclude uppercase shell variable expansions in POSIX colon-separated path lists (e.g. `/usr/local/bin:$PATH`, `./bin:$PATH`, `src:$PYTHONPATH`)
+    if (
+        for_command_token
+        and not has_file_ext
+        and re.fullmatch(r"\$[A-Z_][A-Z0-9_]*", stream_part)
+        and stream_part.upper() not in _NTFS_ADS_KNOWN_STREAM_TYPES
+    ):
+        return False
 
     # Exclude container/remote tags like `ghcr.io/org/app:latest` or `origin/main:feat` unless local `./` / `../` or `filename.ext`
     if "/" in file_part and not file_part.startswith(("./", "../")):
@@ -2521,10 +2548,62 @@ class WorkspaceGuard:
                     _push(cand_em, False)
             return items
 
+        posix_path_list_envs = frozenset({
+            "PATH",
+            "PYTHONPATH",
+            "LD_LIBRARY_PATH",
+            "DYLD_LIBRARY_PATH",
+            "DYLD_FALLBACK_LIBRARY_PATH",
+            "NODE_PATH",
+            "GOPATH",
+            "MANPATH",
+            "CLASSPATH",
+            "PKG_CONFIG_PATH",
+            "LIBRARY_PATH",
+            "C_INCLUDE_PATH",
+            "CPLUS_INCLUDE_PATH",
+        })
+
+        def _is_splittable_posix_path_list(val: str) -> bool:
+            if ":" not in val:
+                return False
+            if _WIN_DRIVE_ABS_RE.match(val):
+                return False
+            if _NTFS_ADS_SINGLE_STREAM_TYPE_RE.search(val):
+                return False
+            if "\\" in val and not val.startswith(("/", "./", "../", "~")) and "\\ " not in val:
+                return False
+            return True
+
+        def _push_path_list_value(val: str) -> None:
+            if _is_splittable_posix_path_list(val):
+                segs = [s.strip() for s in val.split(":")]
+                for i in range(len(segs) - 1):
+                    lhs_s, rhs_s = segs[i], segs[i + 1]
+                    if not lhs_s or not rhs_s:
+                        continue
+                    pair = f"{lhs_s}:{rhs_s}"
+                    if lhs_s.startswith("/"):
+                        if rhs_s.startswith("$") and not re.fullmatch(r"\$[A-Z_][A-Z0-9_]*", rhs_s):
+                            if has_ntfs_ads_stream(pair, for_command_token=True):
+                                _push(pair, False)
+                    elif has_ntfs_ads_stream(pair, for_command_token=True):
+                        _push(pair, False)
+                for seg_p in segs:
+                    if seg_p:
+                        _push(seg_p, False)
+            elif val:
+                _push(val, False)
+
+        _container_execs = frozenset({"docker", "podman", "nerdctl", "ctr", "buildah", "apptainer", "singularity"})
+
         for clause in _SHELL_CLAUSE_SPLIT_RE.split(text):
             if not clause or not clause.strip():
                 continue
             seen_exec = False
+            clause_is_container = False
+            expect_container_vol = ""
+            in_path_list_env = False
             prev_end = 0
             for m in _CMD_TOKEN_RE.finditer(clause):
                 inter = clause[prev_end : m.start()]
@@ -2533,13 +2612,65 @@ class WorkspaceGuard:
                 raw_unq = m.group(3)
                 tok = (m.group(1) or m.group(2) or raw_unq or "").strip()
                 if not tok:
+                    if inter != "":
+                        in_path_list_env = False
+                        if expect_container_vol == "attached":
+                            expect_container_vol = ""
                     continue
+                if in_path_list_env and inter == "":
+                    _push_path_list_value(tok)
+                    continue
+                in_path_list_env = False
+                if expect_container_vol == "attached" and inter != "":
+                    expect_container_vol = ""
+                if expect_container_vol and not is_redir:
+                    expect_container_vol = ""
+                    m_vol = _DOCKER_BIND_VOL_RE.match(tok)
+                    if m_vol is not None:
+                        _push(m_vol.group("host"), False)
+                        continue
                 if not seen_exec and not is_redir and tok.lower() in ("&", ".", "call", "env", "time", "nohup"):
                     continue
                 has_eq = bool(raw_unq and "=" in tok and not tok.startswith(("=", "/")))
-                tok_is_exec = (not seen_exec) and (not is_redir) and (not has_eq)
-                if not has_eq and not is_redir:
+                quoted_env_eq = False
+                if not has_eq and "=" in tok and not tok.startswith(("=", "/")):
+                    q_lhs = tok.split("=", 1)[0].rstrip("+")
+                    if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", q_lhs):
+                        quoted_env_eq = True
+                is_env_assign = has_eq or quoted_env_eq
+                tok_is_exec = (not seen_exec) and (not is_redir) and (not is_env_assign)
+                if not is_env_assign and not is_redir:
                     seen_exec = True
+                if tok_is_exec:
+                    clause_is_container = Path(tok).name.lower().removesuffix(".exe") in _container_execs
+                if clause_is_container and not tok_is_exec and not is_redir:
+                    if tok in ("-v", "--volume"):
+                        expect_container_vol = "next"
+                        continue
+                    if tok in ("-v=", "--volume="):
+                        expect_container_vol = "attached"
+                        continue
+                    if tok.startswith(("-v=", "--volume=")):
+                        vol_val = tok.split("=", 1)[1].strip("\"'")
+                        m_vol = _DOCKER_BIND_VOL_RE.match(vol_val)
+                        if m_vol is not None:
+                            _push(m_vol.group("host"), False)
+                            continue
+                    elif tok.startswith("-v") and len(tok) > 2 and not tok.startswith("--"):
+                        vol_val = tok[2:].strip("\"'")
+                        m_vol = _DOCKER_BIND_VOL_RE.match(vol_val)
+                        if m_vol is not None:
+                            _push(m_vol.group("host"), False)
+                            continue
+                if is_env_assign:
+                    lhs, raw_rhs = tok.split("=", 1)
+                    lhs_name = lhs.rstrip("+")
+                    rhs = raw_rhs.strip("\\\"'")
+                    if lhs_name.upper() in posix_path_list_envs:
+                        in_path_list_env = True
+                        if rhs:
+                            _push_path_list_value(rhs)
+                        continue
                 m_cflag = (
                     re.match(r"^(?:-(?:I|L|isystem|iquote|idirafter)|/(?:I|LIBPATH:))(.+)$", tok, re.IGNORECASE)
                     if not tok_is_exec
@@ -2551,7 +2682,7 @@ class WorkspaceGuard:
                         _push(stripped_c, False)
                 else:
                     _push(tok, tok_is_exec)
-                if has_eq:
+                if is_env_assign:
                     rhs = tok.split("=", 1)[1].strip("\\\"'")
                     if rhs:
                         _push(rhs, False)
@@ -3275,7 +3406,11 @@ class WorkspaceGuard:
                 if rt and rt.lower().replace("\\", "/") not in null_devs:
                     redir_write_tokens.add(rt)
 
-        for tok, is_exec_pos in self._extract_command_path_items(shell_token_cmd, is_python_code=is_python_code):
+        extracted_items = self._extract_command_path_items(shell_token_cmd, is_python_code=is_python_code)
+        idx_item = 0
+        while idx_item < len(extracted_items):
+            tok, is_exec_pos = extracted_items[idx_item]
+            idx_item += 1
             raw_tok_norm = tok.strip().strip("\"'").replace("\\", "/").lower()
             if raw_tok_norm in null_devs:
                 continue
@@ -3285,11 +3420,39 @@ class WorkspaceGuard:
                 return f"[GUARD WORKSPACE SANDBOX]: {reason}"
 
             tok_for_norm = re.sub(r"::(?!\$).*$", "", tok) if "::" in tok and not _NTFS_ADS_STREAM_TYPE_RE.search(tok) else tok
-            if not is_python_code and ":" in tok_for_norm:
-                m_vol = _DOCKER_BIND_VOL_RE.match(tok_for_norm)
-                if m_vol is not None:
-                    tok_for_norm = m_vol.group("host")
-                elif not _WIN_DRIVE_ABS_RE.match(tok_for_norm):
+            if not is_python_code and ":" in tok_for_norm and not _WIN_DRIVE_ABS_RE.match(tok_for_norm):
+                raw_colon_segs = [seg.strip() for seg in tok_for_norm.split(":")]
+                for _ci in range(len(raw_colon_segs) - 1):
+                    _lhs_s, _rhs_s = raw_colon_segs[_ci], raw_colon_segs[_ci + 1]
+                    if not _lhs_s or not _rhs_s:
+                        continue
+                    _pair = f"{_lhs_s}:{_rhs_s}"
+                    if _lhs_s.startswith("/"):
+                        if _rhs_s.startswith("$") and (
+                            _rhs_s.upper() in _NTFS_ADS_KNOWN_STREAM_TYPES
+                            or not re.fullmatch(r"\$[A-Z_][A-Z0-9_]*", _rhs_s)
+                        ):
+                            if has_ntfs_ads_stream(_pair, for_command_token=True):
+                                reason = "NTFS Alternate Data Streams (ADS) in command paths are prohibited."
+                                self.record_security_event("cmd_ntfs_ads_blocked", command, reason)
+                                return f"[GUARD WORKSPACE SANDBOX]: {reason}"
+                    elif has_ntfs_ads_stream(_pair, for_command_token=True):
+                        reason = "NTFS Alternate Data Streams (ADS) in command paths are prohibited."
+                        self.record_security_event("cmd_ntfs_ads_blocked", command, reason)
+                        return f"[GUARD WORKSPACE SANDBOX]: {reason}"
+                colon_segs = [seg for seg in raw_colon_segs if seg]
+                path_segs = [
+                    seg
+                    for seg in colon_segs
+                    if seg.startswith(("/", "./", "../", "~"))
+                    or _PARENT_TRAVERSAL_RE.search(seg)
+                    or _HOME_ENV_TOKEN_RE.search(seg)
+                ]
+                if path_segs:
+                    tok_for_norm = path_segs[0]
+                    for extra_seg in path_segs[1:]:
+                        extracted_items.append((extra_seg, False))
+                else:
                     # Non-ADS colon-separated CLI spec such as `HEAD:refs/heads/main`, `main:src/app.py`, or `image:tag`
                     rhs_part = tok_for_norm.split(":", 1)[1]
                     if not _PARENT_TRAVERSAL_RE.search(rhs_part) and not _HOME_ENV_TOKEN_RE.search(tok_for_norm):

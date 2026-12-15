@@ -222,6 +222,9 @@ def test_02_command_guard_quote_masking_build_clean_ads_git_force_lease_and_proc
         "./data:/data:ro",
         "v1.2.0:Makefile",
         "127.0.0.1:8096",
+        f"{ws_dir}:$PATH",
+        "/usr/local/bin:$PATH",
+        "src:$PYTHONPATH",
     ):
         assert has_ntfs_ads_stream(legit_tok, for_command_token=True) is False, legit_tok
         assert path_heal.has_ntfs_ads_stream(legit_tok, for_command_token=True) is False, legit_tok
@@ -230,12 +233,100 @@ def test_02_command_guard_quote_masking_build_clean_ads_git_force_lease_and_proc
         "git push origin HEAD:refs/heads/main",
         "git show main:src/app.py",
         "docker run -v ./data:/data alpine",
+        'docker run --volume="./data:/data" alpine',
+        "docker run --volume='./data:/data' alpine",
+        'docker run -v="./data:/data" alpine',
+        f'docker run --volume="{ws_dir}/data:/data" alpine',
+        "docker run -v./data:/data alpine",
+        f"PATH={ws_dir}:$PATH agentsshcli list",
+        f'PATH="{ws_dir}:$PATH" agentsshcli list',
+        f"PATH={ws_dir}:${{PATH}} agentsshcli list",
+        f"PATH={ws_dir}:bin agentsshcli list",
+        f"PATH={ws_dir}/app.d:bin agentsshcli list",
+        f"PATH=:{ws_dir}::$PATH: agentsshcli list",
+        "MY_PATH=./bin:$PATH agentsshcli list",
+        "PYTHONPATH=src:$PYTHONPATH python -m pytest",
+        f"PYTHONPATH={ws_dir}/app.d:src python -m pytest",
     ):
         assert guard.check_destructive_command(legit_cli, cwd=str(ws_dir)) is None, legit_cli
 
-    for ads_tok in ("secret.txt:hidden", "notes.md::$DATA", r"C:\ws\doc.txt:ads"):
+    for ads_tok in (
+        "secret.txt:hidden",
+        "notes.md::$DATA",
+        "secret.txt:$BITMAP",
+        "secret.txt:$foo",
+        "sub/secret.txt:$foo",
+        "./secret.txt:$foo",
+        r"C:\ws\doc.txt:ads",
+        r"C:\ws\secret.txt:$foo",
+    ):
         assert has_ntfs_ads_stream(ads_tok, for_command_token=True) is True, ads_tok
-    assert guard.check_destructive_command("Get-Content secret.txt:hidden", cwd=str(ws_dir)) is not None
+
+    for blocked_cli in (
+        "Get-Content secret.txt:hidden",
+        "Get-Content secret.txt:$foo",
+        "Get-Content 'secret.txt:$foo'",
+        "Get-Content sub/secret.txt:$foo",
+        "Get-Content ./secret.txt:$foo",
+        r"Get-Content C:\ws\secret.txt:$foo",
+        f"cat {st_dir}/secrets/auth.json:$PATH",
+        f"PATH={st_dir}/secrets:$PATH cmd",
+        f'PATH="{st_dir}/secrets:$PATH" cmd',
+        f"export PATH='{st_dir}/secrets:$PATH'",
+        f'export "PATH={st_dir}/secrets:$PATH"',
+        f"export 'PATH={st_dir}/secrets:$PATH'",
+        f'env "PATH={st_dir}/secrets:$PATH" cmd',
+        f"export PATH+=:{st_dir}/secrets",
+        f'PATH="{ws_dir}":{st_dir}/secrets cmd',
+        f'PATH="{st_dir}/secrets/a\\ b:$PATH" cmd',
+        f'PATH="./a\\ b:{st_dir}/secrets" cmd',
+        f"MY_PATH={st_dir}/secrets:$PATH cmd",
+        f'export "MY_PATH={st_dir}/secrets:$PATH"',
+        f"export 'MY_PATH={st_dir}/secrets:$PATH'",
+        f'env "MY_PATH={st_dir}/secrets:$PATH" cmd',
+        f'export "XDG_DATA_DIRS={st_dir}/secrets:$XDG_DATA_DIRS"',
+        f'env "GEM_PATH={tmp_path}/outside:$GEM_PATH" cmd',
+        'export "MY_PATH=~/secrets:$PATH"',
+        f'MY_PATH="./sub:{st_dir}/secrets" cmd',
+        f'MY_PATH="{ws_dir}:{st_dir}/secrets" cmd',
+        f'XDG_DATA_DIRS="{ws_dir}:{st_dir}/secrets" cmd',
+        f'GEM_PATH="{ws_dir}:{tmp_path}/outside" cmd',
+        f"MY_PATH=sub/../../{st_dir.name}/secrets:$PATH cmd",
+        f"MY_PATH=sub/../../outside:$PATH cmd",
+        f"MY_PATH={ws_dir}:sub/../../{st_dir.name}/secrets cmd",
+        f"MY_PATH={ws_dir}:sub/../../outside cmd",
+        f"XDG_DATA_DIRS={st_dir}/secrets:$XDG_DATA_DIRS cmd",
+        f"GEM_PATH={tmp_path}/outside:$GEM_PATH cmd",
+        'PATH="secret.txt:$DATA" cmd',
+        'PATH="secret.txt:$BITMAP" cmd',
+        "PATH=secret.txt:hidden cmd",
+        'PATH="./secret.txt:$foo" cmd',
+        'PATH="sub/secret.txt:hidden" cmd',
+        f'PATH="{ws_dir}:./secret.txt:hidden" cmd',
+        f'PATH="{ws_dir}:secret.txt:hidden" cmd',
+        f'PATH="{ws_dir}:./secret.txt:$foo" cmd',
+        f'MY_PATH="./sub:{st_dir}/secrets" echo docker',
+        f'MY_PATH="{ws_dir}:{st_dir}/secrets" echo docker',
+        f'docker ps && MY_PATH="./sub:{st_dir}/secrets" cmd',
+        f'MY_PATH="./sub:{st_dir}/secrets" docker --version',
+        f'docker run -v ./data:/data -e MY_PATH="./sub:{st_dir}/secrets" alpine',
+        f"docker -v ./sub:{st_dir}/secrets; java -cp ./sub:{st_dir}/secrets Main",
+        f"docker ps -v ./sub:{st_dir}/secrets || java -cp ./sub:{st_dir}/secrets Main",
+        f"docker run -v ./sub:{st_dir}/secrets alpine && java -cp ./sub:{st_dir}/secrets Main",
+        f'MY_PATH="{ws_dir}:./secret.txt:hidden" cmd',
+        f'MY_PATH="{ws_dir}:$HOME/outside" cmd',
+        f'MY_PATH="{ws_dir}:${{HOME}}/outside" cmd',
+        'MY_PATH="./sub:$HOME/outside" cmd',
+        f'XDG_DATA_DIRS="{ws_dir}:$HOME/.local/share" cmd',
+        'MY_PATH="foo:$HOME/outside" cmd',
+    ):
+        assert guard.check_destructive_command(blocked_cli, cwd=str(ws_dir)) is not None, blocked_cli
+
+    # Ensure partially-quoted PATH assignments preserve is_exec_pos on the actual executable
+    extracted_partial = guard._extract_command_path_items(f'PATH="{ws_dir}":"{ws_dir}/bin" /usr/bin/python3 -V', is_python_code=False)
+    assert ("/usr/bin/python3", True) in extracted_partial, extracted_partial
+    extracted_mixed = guard._extract_command_path_items(f'PATH={ws_dir}:"{ws_dir}/bin" /usr/bin/python3 -V', is_python_code=False)
+    assert ("/usr/bin/python3", True) in extracted_mixed, extracted_mixed
 
     # 5) `git push --force-with-lease` allowed; `--force` and `-f` blocked
     assert guard.check_destructive_command("git push origin feat/pkg1 --force-with-lease", cwd=str(ws_dir)) is None
