@@ -51,4 +51,6 @@ Individual package `LICENSE` and `METADATA` files are preserved unmodified insid
 
 ## 3. Optional Extra Packages (Not Bundled in Default Archives)
 
-When users opt in via `pip install ".[office-script]"`, `".[media]"`, `".[browser]"`, or `".[code]"`, the following third-party packages may be installed from PyPI under their respective open-source licenses: `python-docx` (MIT), `python-pptx` (MIT), `lxml` (BSD-3-Clause), `XlsxWriter` (BSD-2-Clause), `av` / PyAV (BSD-3-Clause), `playwright` (Apache-2.0), and `jedi` (MIT).
+When users opt in via `pip install ".[office-script]"`, `".[media]"`, `".[browser]"`, `".[code]"`, or `".[full]"`, the following third-party packages may be installed from PyPI under their respective open-source licenses: `python-docx` (MIT), `python-pptx` (MIT), `lxml` (BSD-3-Clause), `XlsxWriter` (BSD-2-Clause), `av` / PyAV (BSD-3-Clause), `playwright` (Apache-2.0), and `jedi` (MIT).
+
+The `media` and `full` extras also include [`pillow-heif`](https://github.com/bigcat88/pillow_heif) ([BSD-3-Clause](https://github.com/bigcat88/pillow_heif/blob/master/LICENSE.txt)), a Python interface to `libheif`. For native libraries included in a particular wheel, see the license notices supplied with that wheel.

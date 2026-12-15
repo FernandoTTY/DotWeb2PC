@@ -97,7 +97,6 @@ html:root[data-style-pack="warm-paper"][data-theme="light"] {
   --ip-term-bg: #1F6E58;
   --ip-term-fg: #FFFFFF;
   --ip-slot: #E9A820;
-  --ip-gemini: #3B82F6;
   --ip-chatgpt: #10A37F;
 
   /* Cross-page /consent & brand-packs aliases */
@@ -192,7 +191,6 @@ html:root[data-style-pack="warm-paper"][data-theme="light"] {
     --ip-term-bg: #1F6E58;
     --ip-term-fg: #F0F6FC;
     --ip-slot: #F4BE4F;
-    --ip-gemini: #60A5FA;
     --ip-chatgpt: #10A37F;
   }
 }
@@ -271,7 +269,6 @@ html:root[data-style-pack="warm-paper"][data-theme="dark"] {
   --ip-term-bg: #1F6E58;
   --ip-term-fg: #F0F6FC;
   --ip-slot: #F4BE4F;
-  --ip-gemini: #60A5FA;
   --ip-chatgpt: #10A37F;
 }
 
@@ -363,7 +360,6 @@ html:root[data-style-pack="obsidian-emerald"][data-theme="light"] {
   --ip-term-bg: #060B13;
   --ip-term-fg: #00E5A3;
   --ip-slot: #38BDF8;
-  --ip-gemini: #0284C7;
   --ip-chatgpt: #009E68;
 }
 
@@ -441,7 +437,6 @@ html:root[data-style-pack="obsidian-emerald"][data-theme="light"] {
     --ip-term-bg: #121C2D;
     --ip-term-fg: #00E5A3;
     --ip-slot: #38BDF8;
-    --ip-gemini: #38BDF8;
     --ip-chatgpt: #00E5A3;
   }
 }
@@ -519,7 +514,6 @@ html:root[data-style-pack="obsidian-emerald"][data-theme="dark"] {
   --ip-term-bg: #121C2D;
   --ip-term-fg: #00E5A3;
   --ip-slot: #38BDF8;
-  --ip-gemini: #38BDF8;
   --ip-chatgpt: #00E5A3;
 }
 
@@ -611,7 +605,6 @@ html:root[data-style-pack="cupertino-frost"][data-theme="light"] {
   --ip-term-bg: #1D1D1F;
   --ip-term-fg: #FFFFFF;
   --ip-slot: #5856D6;
-  --ip-gemini: #0071E3;
   --ip-chatgpt: #10A37F;
 }
 
@@ -689,7 +682,6 @@ html:root[data-style-pack="cupertino-frost"][data-theme="light"] {
     --ip-term-bg: #141416;
     --ip-term-fg: #64B2FF;
     --ip-slot: #5E5CE6;
-    --ip-gemini: #64B2FF;
     --ip-chatgpt: #30D158;
   }
 }
@@ -767,7 +759,6 @@ html:root[data-style-pack="cupertino-frost"][data-theme="dark"] {
   --ip-term-bg: #141416;
   --ip-term-fg: #64B2FF;
   --ip-slot: #5E5CE6;
-  --ip-gemini: #64B2FF;
   --ip-chatgpt: #30D158;
 }
 
@@ -859,7 +850,6 @@ html:root[data-style-pack="graphite-mono"][data-theme="light"] {
   --ip-term-bg: #18181B;
   --ip-term-fg: #FAFAFA;
   --ip-slot: #F59E0B;
-  --ip-gemini: #2563EB;
   --ip-chatgpt: #18181B;
 }
 
@@ -937,7 +927,6 @@ html:root[data-style-pack="graphite-mono"][data-theme="light"] {
     --ip-term-bg: #18181C;
     --ip-term-fg: #FAFAFA;
     --ip-slot: #F59E0B;
-    --ip-gemini: #60A5FA;
     --ip-chatgpt: #22C55E;
   }
 }
@@ -1015,7 +1004,6 @@ html:root[data-style-pack="graphite-mono"][data-theme="dark"] {
   --ip-term-bg: #18181C;
   --ip-term-fg: #FAFAFA;
   --ip-slot: #F59E0B;
-  --ip-gemini: #60A5FA;
   --ip-chatgpt: #22C55E;
 }
 
@@ -1630,10 +1618,14 @@ details.appearance-switcher-wrap[open] > .appearance-popover {
 .brand-mark-svg .ip-head-group {
   transform-box: fill-box;
   transform-origin: center;
-  will-change: transform, opacity;
   transition:
     transform 180ms cubic-bezier(0.23, 1, 0.32, 1),
     opacity 180ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.brand-block:hover .brand-mark-svg .ip-gaze-group,
+.brand-block:hover .brand-mark-svg .ip-head-group {
+  will-change: transform;
 }
 
 /* Optional multi-variant <g data-ip-variant="..."> visibility switching */
@@ -1751,5 +1743,16 @@ details.appearance-switcher-wrap[open] > .appearance-popover {
   .w2p-sw-trigger {
     animation: none !important;
     transition: none !important;
+  }
+}
+
+/* Firefox: keep header frosting lightweight across all style packs and standalone pages. */
+@supports (-moz-appearance: none) {
+  .top-header {
+    -webkit-backdrop-filter: saturate(125%) blur(8px);
+    backdrop-filter: saturate(125%) blur(8px);
+  }
+  .appearance-popover {
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22), 0 1px 4px rgba(0, 0, 0, 0.08);
   }
 }

@@ -3,7 +3,7 @@
 Tracks:
 1. Local MCP tool call payloads (`mcp_tool_calls`) inside `<state_root>/usage_tracker.sqlite3`.
 2. Per-turn Task/Chat telemetry (`task_turns`) merged with local MCP calls by time window & session,
-   including Google account label (from Ferdium/Chrome), model, TTFT, elapsed latency, TPS,
+   including ChatGPT Dot account label (from Ferdium/Chrome), model, TTFT, elapsed latency, TPS,
    success/failed status, reasoning estimate, and implicit prefix cache hit rate.
 3. Session aggregates (`task_sessions`) and optional WAL-safe sync into CC Switch
    (`%USERPROFILE%\\.cc-switch\\cc-switch.db`) `proxy_request_logs`.
@@ -17,29 +17,26 @@ import math
 import os
 import re
 import sqlite3
+import stat
 import threading
 import time
 import uuid
+from concurrent.futures import Future
 from contextlib import closing
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
+from functools import lru_cache
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
 USAGE_DB_FILENAME = "usage_tracker.sqlite3"
 USAGE_SETTINGS_FILENAME = "usage_settings.json"
 MILLION = Decimal("1000000")
 
-DEFAULT_MODEL = "gemini-4-neon"
 DEFAULT_CHATGPT_DOT_MODEL = "gpt-6.3-astra"
+DEFAULT_MODEL = DEFAULT_CHATGPT_DOT_MODEL
 DEFAULT_PRICING_MAP: Dict[str, str] = {
-    "gemini-4-neon": "gemini-4-neon",
-    "4 neon": "gemini-4-neon",
-    "gemini-4-hydrogen": "gemini-4-hydrogen",
-    "4 hydrogen": "gemini-4-hydrogen",
-    "gemini-4-carbon": "gemini-4-carbon",
-    "4 carbon": "gemini-4-carbon",
-    "gemini-4-argon": "gemini-4-carbon",
-    "4 argon": "gemini-4-carbon",
+    DEFAULT_CHATGPT_DOT_MODEL: DEFAULT_CHATGPT_DOT_MODEL,
     "chatgpt-dot": DEFAULT_CHATGPT_DOT_MODEL,
     "chatgpt dot": DEFAULT_CHATGPT_DOT_MODEL,
     "gpt-dot": DEFAULT_CHATGPT_DOT_MODEL,
@@ -48,10 +45,6 @@ DEFAULT_PRICING_MAP: Dict[str, str] = {
 # Official Dec 2026 API standard pricing per 1M tokens (USD):
 # (input, output, cache_read, cache_creation)
 BUILTIN_OFFICIAL_PRICING: Dict[str, Tuple[Decimal, Decimal, Decimal, Decimal]] = {
-    "gemini-4-neon": (Decimal("3.00"), Decimal("15.00"), Decimal("0.15"), Decimal("0")),
-    "gemini-4-carbon": (Decimal("4.00"), Decimal("20.00"), Decimal("0.20"), Decimal("0")),
-    "gemini-4-argon": (Decimal("4.00"), Decimal("20.00"), Decimal("0.20"), Decimal("0")),
-    "gemini-4-hydrogen": (Decimal("1.50"), Decimal("7.50"), Decimal("0.075"), Decimal("0")),
     "gpt-6.3-astra": (Decimal("8.00"), Decimal("40.00"), Decimal("0.40"), Decimal("10.00")),
     "gpt-6.2-astra": (Decimal("8.00"), Decimal("40.00"), Decimal("0.40"), Decimal("10.00")),
     "gpt-6.2-sol": (Decimal("2.00"), Decimal("10.00"), Decimal("0.10"), Decimal("2.50")),
@@ -266,6 +259,23 @@ def _default_cc_switch_db_path() -> Path:
     return Path.home() / ".cc-switch" / "cc-switch.db"
 
 
+def _dot_usage_settings(settings: Dict[str, Any]) -> Dict[str, Any]:
+    """Ignore obsolete host defaults in migrated preferences, without rewriting usage history."""
+    def obsolete(key: Any) -> bool:
+        return bool(re.fullmatch(r"(?i)(?:gemini-4-|4 )(?:neon|hydrogen|argon|carbon)", str(key).strip()))
+
+    for key in ("default_model", "default_chatgpt_dot_model"):
+        if obsolete(settings.get(key)):
+            settings[key] = DEFAULT_CHATGPT_DOT_MODEL
+    overrides = settings.get("model_pricing_map") or {}
+    settings["model_pricing_map"] = {
+        **DEFAULT_PRICING_MAP,
+        **{k: v for k, v in overrides.items() if not obsolete(k)},
+    }
+    settings.pop("neon_pricing_target", None)
+    return settings
+
+
 def get_usage_settings(state_root: Path) -> Dict[str, Any]:
     """Load persisted usage tracker settings with sensible defaults."""
     default_cc = _default_cc_switch_db_path()
@@ -288,7 +298,7 @@ def get_usage_settings(state_root: Path) -> Dict[str, Any]:
                     defaults["model_pricing_map"] = dict(DEFAULT_PRICING_MAP)
         except Exception:
             pass
-    return defaults
+    return _dot_usage_settings(defaults)
 
 
 def save_usage_settings(state_root: Path, patch: Dict[str, Any]) -> Dict[str, Any]:
@@ -321,12 +331,9 @@ def save_usage_settings(state_root: Path, patch: Dict[str, Any]) -> Dict[str, An
                 cleaned_map[ks] = vs
         if cleaned_map:
             cur["model_pricing_map"] = cleaned_map
-    if "neon_pricing_target" in patch and str(patch["neon_pricing_target"] or "").strip():
-        tgt = str(patch["neon_pricing_target"]).strip()
-        pm = dict(cur.get("model_pricing_map") or {})
-        pm["gemini-4-neon"] = tgt
-        pm["4 neon"] = tgt
-        cur["model_pricing_map"] = pm
+    if "dot_pricing_target" in patch and str(patch["dot_pricing_target"] or "").strip():
+        cur["model_pricing_map"][DEFAULT_CHATGPT_DOT_MODEL] = str(patch["dot_pricing_target"]).strip()
+    _dot_usage_settings(cur)
 
     cfg_path = Path(state_root) / USAGE_SETTINGS_FILENAME
     cfg_path.parent.mkdir(parents=True, exist_ok=True)
@@ -385,7 +392,7 @@ def _open_usage_db(state_root: Path) -> sqlite3.Connection:
                 session_key TEXT PRIMARY KEY,
                 account_label TEXT NOT NULL DEFAULT 'MCP Local',
                 source TEXT NOT NULL DEFAULT 'mcp_only',
-                model TEXT NOT NULL DEFAULT 'gemini-4-neon',
+                model TEXT NOT NULL DEFAULT 'gpt-6.3-astra',
                 pricing_model TEXT NOT NULL DEFAULT '',
                 turn_count INTEGER NOT NULL DEFAULT 0,
                 mcp_call_count INTEGER NOT NULL DEFAULT 0,
@@ -411,8 +418,8 @@ def _open_usage_db(state_root: Path) -> sqlite3.Connection:
                 ts REAL NOT NULL,
                 session_key TEXT NOT NULL,
                 account_label TEXT NOT NULL DEFAULT 'MCP Local',
-                source TEXT NOT NULL DEFAULT 'ferdium_task',
-                model TEXT NOT NULL DEFAULT 'gemini-4-neon',
+                source TEXT NOT NULL DEFAULT 'chatgpt_dot_web',
+                model TEXT NOT NULL DEFAULT 'gpt-6.3-astra',
                 pricing_model TEXT NOT NULL DEFAULT '',
                 mcp_calls INTEGER NOT NULL DEFAULT 0,
                 input_tokens INTEGER NOT NULL DEFAULT 0,
@@ -439,8 +446,17 @@ def _open_usage_db(state_root: Path) -> sqlite3.Connection:
             "ALTER TABLE mcp_tool_calls ADD COLUMN step_turn_inc INTEGER",
             "ALTER TABLE mcp_tool_calls ADD COLUMN step_context_delta INTEGER",
             "ALTER TABLE mcp_tool_calls ADD COLUMN step_model TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE mcp_tool_calls ADD COLUMN step_platform TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE mcp_tool_calls ADD COLUMN step_account_label TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE mcp_tool_calls ADD COLUMN step_account_basis TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE mcp_tool_calls ADD COLUMN step_account_key TEXT",
+            "ALTER TABLE mcp_tool_calls ADD COLUMN step_pricing_model TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE task_turns ADD COLUMN pool_label TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE task_turns ADD COLUMN pool_basis TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE task_turns ADD COLUMN account_key TEXT",
             "ALTER TABLE task_turns ADD COLUMN ingest_signature TEXT",
             "ALTER TABLE task_turns ADD COLUMN cc_created_at INTEGER",
+            "ALTER TABLE task_turns ADD COLUMN turn_context_delta INTEGER",
             "ALTER TABLE task_sessions ADD COLUMN account_label TEXT NOT NULL DEFAULT 'MCP Local'",
             "ALTER TABLE task_sessions ADD COLUMN error_count INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE task_sessions ADD COLUMN reasoning_tokens INTEGER NOT NULL DEFAULT 0",
@@ -467,17 +483,19 @@ def _is_chatgpt_dot_identifier(raw: Any) -> bool:
     norm = re.sub(r"[\s_]+", "-", s)
     if norm in ("chatgpt-dot", "chatgpt", "gpt-dot", "dot", "openai-dot", "codex-dot"):
         return True
-    return norm.startswith(("chatgpt-dot:", "chatgpt:", "gpt-dot:", "chatgpt-dot-", "gpt-6"))
+    return norm.startswith(("chatgpt-dot:", "chatgpt:", "gpt-dot:", "chatgpt-dot-"))
 
 
 def _is_openai_transport_client(client_platform: Any = "", user_agent: Any = "", client_name: Any = "") -> bool:
     cp = str(client_platform or "").strip().lower()
     ua = str(user_agent or "").strip().lower()
     # ChatGPT Sites proxies authenticate with a dedicated `pat_` key, so the platform reads
-    # "专用密钥 (Sites / CLI)" and the UA is the proxy's own; the key's name is the only ChatGPT marker.
+    # "专用密钥 (Sites / CLI)". The proxy UA or registered name distinguishes it from plain CLI usage.
     cn = str(client_name or "").strip().lower()
+    if "sites / cli" in cp and ("webai2pc-sites-proxy" in ua or cn.startswith("pat_") and not ua):
+        return True
     for s in (cp, ua, cn):
-        if "openai" in s or "chatgpt" in s:
+        if "openai" in s or "chatgpt" in s or "dotweb2pc" in s:
             return True
     return False
 
@@ -487,22 +505,202 @@ def _normalize_session_key(raw: str) -> str:
     if not s or s.lower() in ("default", "anonymous", "unknown", "agent"):
         return "mcp:default"
     if _is_chatgpt_dot_identifier(s):
-        norm = re.sub(r"[\s_]+", "-", s.lower())
+        # Normalize the client marker, never the opaque conversation ID:
+        # /c/win_A and /c/win-a are different owners.
+        marker, separator, conversation = s.partition(":")
+        norm = re.sub(r"[\s_]+", "-", marker.lower()) + separator + conversation
         if norm in ("chatgpt-dot", "chatgpt", "gpt-dot", "dot", "openai-dot", "codex-dot"):
             return "chatgpt-dot"
         return norm[:96]
-    if s.startswith("c_"):
-        return f"gemini-web:{s[2:]}"
-    if s.startswith("gemini-web:"):
-        return s
     return s[:96]
 
 
 def _normalize_account_label(raw: Any) -> str:
     s = str(raw or "").strip()
     if not s:
-        return "MCP Local"
+        return "ChatGPT Dot"
     return s[:120]
+
+
+# This is display metadata only. Never call get_pool_status/resolve_active_account
+# here: they can take locks, inspect browsers or credentials, and change the pool.
+_POOL_LIMIT = 1024 * 1024
+_DOT_GENERIC = frozenset({"chatgpt", "chatgpt dot", "chatgpt-dot", "dot", "openai", "ferdium chatgpt dot"})
+
+
+class _UsagePool(NamedTuple):
+    aliases: Dict[bytes, str]
+    rooms: Dict[bytes, str]
+    slot_keys: Dict[str, str]
+    fallback: Tuple[str, str]
+    recent: Tuple[str, float] = ("", 0.0)
+
+
+_EMPTY_POOL = _UsagePool({}, {}, {}, ("", ""))
+
+
+def _usage_hint_key(text: str) -> bytes:
+    return hashlib.sha256(text.encode("utf-8", "replace")).digest()
+
+
+def _pool_signature(st: os.stat_result) -> tuple:
+    return st.st_dev, st.st_ino, st.st_mtime_ns, st.st_ctime_ns, st.st_size
+
+
+def _read_pool_bytes(path: Path, signature: tuple) -> bytes:
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    with os.fdopen(os.open(path, flags), "rb") as stream:
+        st = os.fstat(stream.fileno())
+        if not stat.S_ISREG(st.st_mode) or _pool_signature(st) != signature:
+            raise ValueError("usage metadata changed while reading")
+        data = stream.read(_POOL_LIMIT + 1)
+        if len(data) != st.st_size or _pool_signature(os.fstat(stream.fileno())) != signature:
+            raise ValueError("usage metadata changed while reading")
+    return data
+
+
+@lru_cache(maxsize=8)
+def _cached_usage_pool(path: Path, signature: tuple, fingerprint: bytes = b"") -> _UsagePool:
+    # Only retain the display labels and exact-match hashes, not the JSON document.
+    data = _read_pool_bytes(path, signature)
+    if fingerprint and hashlib.sha256(data).digest() != fingerprint:
+        raise ValueError("usage metadata changed before caching")
+    doc = json.loads(data.decode("utf-8-sig"))
+    if not isinstance(doc, dict) or doc.get("enabled") is False:
+        return _EMPTY_POOL
+    settings, accounts = doc.get("settings"), doc.get("accounts")
+    if not isinstance(accounts, list) or (isinstance(settings, dict) and settings.get("enabled") is False):
+        return _EMPTY_POOL
+
+    slots = {}
+    counts: Dict[str, int] = {}
+    for row in accounts:
+        if not isinstance(row, dict) or row.get("enabled") is False:
+            continue
+        slot, label = row.get("id"), row.get("label") or row.get("name")
+        if not isinstance(slot, str) or not isinstance(label, str):
+            continue
+        slot, label = slot.strip(), label.strip()
+        if (not slot or not label or len(label) > 64 or not label.isprintable()
+                or row.get("status", "ready") not in ("ready", "active", "cooldown")
+                or re.search(r"(?i)(?:\b(?:cmcp_|sk-|bearer\s|pat_)|[\x00-\x1f/\\])", label)):
+            continue
+        if slot in slots:
+            return _EMPTY_POOL
+        slots[slot] = (row, label)
+        counts[label] = counts.get(label, 0) + 1
+
+    aliases: Dict[bytes, str] = {}
+    rooms: Dict[bytes, str] = {}
+    active, running = [], []
+    recent: List[Tuple[float, str]] = []
+
+    def bind(index: Dict[bytes, str], value: Any, display: str) -> None:
+        if isinstance(value, str) and 0 < len(value.strip()) <= 128:
+            key = _usage_hint_key(value.strip())
+            # Never pick the first of two slots with the same alias or binding.
+            index[key] = display if index.get(key, display) == display else ""
+
+    slot_keys: Dict[str, str] = {}
+    for slot, (row, label) in slots.items():
+        display = label
+        if counts[label] > 1 or label.casefold() in _DOT_GENERIC | {"mcp local", "unknown"}:
+            short = slot if re.fullmatch(r"acc_[a-zA-Z0-9_-]{1,36}", slot) else _usage_hint_key(slot).hex()[:10]
+            display = f"{label}（{short[:12]}）"
+            if display in slot_keys or display in counts:
+                display = f"{label}（{_usage_hint_key(slot).hex()[:16]}）"
+        if display in slot_keys:
+            return _EMPTY_POOL
+        # A display name can change or be reused. Freeze an opaque slot identity
+        # for local accounting only, never the raw identifier or an alias.
+        slot_keys[display] = "slot:" + _usage_hint_key(slot).hex()
+        for field in ("id", "label", "name", "client_id", "client_name", "dot_id", "chatgpt_account_id"):
+            bind(aliases, row.get(field), display)
+        bind(rooms, row.get("room_id"), display)
+        if row.get("status") == "active":
+            active.append(display)
+        elif row.get("status", "ready") == "ready":
+            if row.get("running") is True:
+                running.append(display)
+            if row.get("last_used_at"):
+                try:
+                    stamp = datetime.fromisoformat(str(row["last_used_at"]).replace("Z", "+00:00"))
+                    if stamp.tzinfo is not None:
+                        recent.append((stamp.timestamp(), display))
+                except (ValueError, OSError, OverflowError):
+                    pass
+
+    fallback = ("", "")
+    if len(active) == 1:
+        fallback = (active[0], "active")
+    elif not active and len(running) == 1:
+        fallback = (running[0], "running")
+    elif not active and not running and recent:
+        latest = max(ts for ts, _ in recent)
+        labels = [label for ts, label in recent if ts == latest]
+        if len(labels) == 1:
+            return _UsagePool(aliases, rooms, slot_keys, fallback, (labels[0], latest))
+    return _UsagePool(aliases, rooms, slot_keys, fallback)
+
+
+def read_usage_pool(state_root: Path) -> _UsagePool:
+    """Small read-only snapshot, off the MCP event loop, never under the SQLite lock."""
+    try:
+        path = Path(state_root) / "dot_account_pool.json"
+        st = path.lstat()
+        if stat.S_ISREG(st.st_mode) and 0 < st.st_size <= _POOL_LIMIT:
+            signature = _pool_signature(st)
+            # On shared filesystems with second-resolution timestamps a same-size
+            # in-place slot switch can otherwise hit the previous account's cache.
+            if st.st_mtime_ns % 1_000_000_000 == st.st_ctime_ns % 1_000_000_000 == 0:
+                fingerprint = hashlib.sha256(_read_pool_bytes(path, signature)).digest()
+                return _cached_usage_pool(path, signature, fingerprint)
+            return _cached_usage_pool(path, signature)
+    except (OSError, ValueError, RecursionError, OverflowError):
+        pass
+    return _EMPTY_POOL
+
+
+def _pool_account(
+    pool: _UsagePool, client_name: str, client_id: str = "", account_hint: str = "", session: str = "",
+) -> Tuple[str, str]:
+    """Match registered labels before advisory request hints, never by substring."""
+    name = client_name.strip()
+    names = [] if name.casefold() in _DOT_GENERIC else [name]
+    tagged = re.fullmatch(r"(?i)(?:chatgpt(?:[ _-]dot)?|dotweb2pc|dot)\s*[:/|：]\s*(.+)", name)
+    if tagged:
+        names.append(tagged[1].strip())
+    room = session.partition(":")[2] if session.startswith("chatgpt-dot:") else ""
+    ambiguous = False
+    for value, index, basis in (
+        (client_id, pool.aliases, "match"),
+        *((n, pool.aliases, "match") for n in names),
+        (room, pool.rooms, "room"),
+        (account_hint, pool.aliases, "hint"),
+    ):
+        if value:
+            match = index.get(_usage_hint_key(value))
+            if match:
+                return match, basis
+            ambiguous |= match == ""
+    if ambiguous:
+        return "", ""
+    # Age must be checked even on cache hits. Do not infer usage indefinitely
+    # from a stale last_used_at when the pool has no active slot.
+    label, stamp = pool.recent
+    if label and 0 <= time.time() - stamp <= 300:
+        return label, "recent"
+    return pool.fallback
+
+
+def should_read_usage_pool(
+    platform: str, user_agent: str, client_name: str, caller: str, session: str,
+) -> bool:
+    return (
+        _is_chatgpt_dot_identifier(caller) or _is_chatgpt_dot_identifier(session)
+        or _is_openai_transport_client(platform, user_agent, client_name)
+        or bool(client_name and (not platform or "sites / cli" in platform.lower() or platform == "Custom MCP Client"))
+    )
 
 
 def _resolve_pricing_model_name(model: str, settings: Dict[str, Any]) -> str:
@@ -520,21 +718,23 @@ def _lookup_cc_switch_pricing(
 ) -> Tuple[str, Decimal, Decimal, Decimal, Decimal]:
     mapped = _resolve_pricing_model_name(model, settings)
     model_key = str(model or "").strip().lower()
-    candidates = [mapped.lower(), model_key]
+    # The Dot pricing target is a fallback for missing official rows, not
+    # a replacement for an exact CC Switch rate. Keep explicit custom aliases.
+    if model_key in DEFAULT_PRICING_MAP:
+        if mapped == DEFAULT_CHATGPT_DOT_MODEL:
+            mapped = _resolve_pricing_model_name(DEFAULT_CHATGPT_DOT_MODEL, settings)
+        candidates = list(dict.fromkeys((DEFAULT_CHATGPT_DOT_MODEL, mapped.lower(), model_key)))
+    else:
+        candidates = [mapped.lower(), model_key]
     if mapped.lower().startswith("models/"):
         candidates.append(mapped.lower().split("/", 1)[1])
-
-    # Studio's Neon setting is a fallback when the exact CC Switch row is absent.
-    exact_candidates = candidates
-    if model_key in ("gemini-4-neon", "4 neon"):
-        exact_candidates = list(dict.fromkeys(["gemini-4-neon", *candidates]))
 
     if cc_db_path.exists():
         try:
             conn = sqlite3.connect(f"file:{cc_db_path}?mode=ro", uri=True, timeout=5.0)
             conn.row_factory = sqlite3.Row
             cur = conn.cursor()
-            for cand in exact_candidates:
+            for cand in candidates:
                 if not cand:
                     continue
                 row = cur.execute(
@@ -610,10 +810,70 @@ def _compute_cost_usd(
     return pricing_model, input_cost, output_cost, cache_read_cost, total_cost
 
 
+# Keep the old browser producer tags readable, but never turn an absent
+# or unrecognized snapshot into a local charge.
+_BROWSER_PLATFORMS = {
+    "chatgpt_dot_web": "chatgpt_dot", "ferdium_chatgpt_dot": "chatgpt_dot", "chatgpt_dot": "chatgpt_dot",
+    "ferdium_task": "mcp_local", "gemini_task": "mcp_local", "gemini_web": "mcp_local", "mcp_local": "mcp_local",
+}
+
+
+def _browser_platform(source: str) -> Optional[str]:
+    return _BROWSER_PLATFORMS.get(source)
+
+
+def _platform_context(
+    conn: sqlite3.Connection, session: Optional[sqlite3.Row], platform: Optional[str], account_key: str,
+) -> Tuple[int, Optional[float], str]:
+    """Return only this owner's prefix, last activity and latest browser model."""
+    if session is None or not platform:
+        return 0, None, ""
+    sid = session["session_key"]
+    sources = [s for s, owner in _BROWSER_PLATFORMS.items() if owner == platform]
+    markers = ",".join("?" for _ in sources)
+    generic = ",".join("?" for _ in _DOT_GENERIC)
+    # NULL means pre-migration: an old named observation cannot be assigned
+    # to a current slot by its display name, or to the anonymous bucket.
+    call_owner = """step_platform = ? AND COALESCE(step_account_key,
+                    CASE WHEN step_account_label = '' THEN '' END) = ?"""
+    turn_owner = f"""source IN ({markers}) AND COALESCE(account_key,
+                    CASE WHEN pool_label = '' AND LOWER(account_label) IN ({generic}) THEN '' END) = ?"""
+    call_args = (platform, account_key)
+    turn_args = (*sources, *_DOT_GENERIC, account_key)
+    last_turn = conn.execute(
+        f"SELECT ts, model FROM task_turns WHERE session_key = ? AND {turn_owner} "
+        "ORDER BY ts DESC, id DESC LIMIT 1", (sid, *turn_args),
+    ).fetchone()
+    if _is_anonymous_or_transport_session(sid):
+        # A transport has no reusable prefix or model, only a per-owner burst clock.
+        last_call = conn.execute(
+            f"SELECT ts FROM mcp_tool_calls WHERE session_key = ? AND ingested_turn_id = '' AND {call_owner} "
+            "ORDER BY ts DESC LIMIT 1", (sid, *call_args),
+        ).fetchone()
+        return 0, max((r["ts"] for r in (last_call, last_turn) if r), default=None), ""
+
+    mixed, tokens, ts = conn.execute(
+        f"""SELECT MAX(CASE WHEN owned THEN 0 ELSE 1 END),
+                   SUM(CASE WHEN owned THEN delta END), MAX(CASE WHEN owned THEN ts END)
+            FROM (
+                SELECT {call_owner} AS owned, COALESCE(step_context_delta, arg_tokens + result_tokens) AS delta, ts
+                FROM mcp_tool_calls WHERE session_key = ? AND ingested_turn_id = ''
+                UNION ALL
+                SELECT {turn_owner}, turn_context_delta, ts FROM task_turns WHERE session_key = ?
+            )""",
+        (*call_args, sid, *turn_args, sid),
+    ).fetchone()
+    if mixed == 0:
+        # Preserve exact capped totals for a single confirmed owner, including older databases.
+        tokens = session["cumulative_context_tokens"]
+    return int(tokens or 0), ts, str(last_turn["model"] or "") if last_turn else ""
+
+
 def _sync_record_to_cc_switch(
     cc_db_path: Path,
     *,
     request_id: str,
+    platform: str,
     model: str,
     request_model: str,
     session_id: str,
@@ -628,18 +888,16 @@ def _sync_record_to_cc_switch(
     provisional_ids: Optional[List[str]] = None,
 ) -> Tuple[bool, str, str]:
     """Write/verify the destination and retire its provisional calls as one transaction."""
-    if not cc_db_path.exists():
+    if platform not in {"chatgpt_dot", "mcp_local"} or not cc_db_path.exists():
         return False, "", "0"
     pricing_model, input_cost, output_cost, cache_read_cost, total_cost = _compute_cost_usd(
         cc_db_path, model, settings, input_tokens, output_tokens, cache_read_tokens
     )
-    is_openai_dot = (
-        str(model or "").strip().lower().startswith(("gpt-", "o1", "o3", "o4"))
-        or _is_chatgpt_dot_identifier(session_id)
-    )
-    provider_id = "openai-official" if is_openai_dot else "gemini-official"
-    app_type = "codex" if is_openai_dot else "gemini"
-    provider_type = "chatgpt_dot" if is_openai_dot else "gemini_web"
+    # Never infer the host from a model, a mutable session or today's settings.
+    is_openai_dot = platform == "chatgpt_dot"
+    provider_id = "openai-official" if is_openai_dot else "local-mcp"
+    app_type = "codex" if is_openai_dot else "mcp"
+    provider_type = "chatgpt_dot" if is_openai_dot else "mcp_local"
     try:
         # mode=rw prevents recreating an empty external DB if it disappeared after exists().
         uri = cc_db_path.resolve().as_uri() + "?mode=rw"
@@ -702,39 +960,47 @@ def _sync_record_to_cc_switch(
                  _int_or_default(status_code, 200), max(0, int(latency_ms)), first_token_ms),
             ).fetchone()
             if row is None:
-                raise sqlite3.IntegrityError("CC Switch did not store the expected WebAI2PC record")
+                raise sqlite3.IntegrityError("CC Switch did not store the expected DotWeb2PC record")
             if provisional_ids:
-                _retire_cc_switch_calls(conn, provisional_ids, session_id)
+                _retire_cc_switch_calls(conn, provisional_ids, session_id, platform=platform)
         return True, str(row[0] or ""), str(row[1] or "0")
     except Exception:
         return False, pricing_model, _format_decimal(total_cost)
 
 
-def _retire_cc_switch_calls(conn: sqlite3.Connection, request_ids: List[str], session_id: str) -> None:
+def _retire_cc_switch_calls(
+    conn: sqlite3.Connection, request_ids: List[str], session_id: str, *, platform: Optional[str] = None,
+) -> None:
     """Retire only this turn's own staged rows, on its already-open destination transaction."""
     ids = list(dict.fromkeys(rid for rid in request_ids if rid.startswith("webai2pc-call:")))
     for offset in range(0, len(ids), 400):
         batch = ids[offset:offset + 400]
         markers = ",".join("?" for _ in batch)
+        # Match the existing row identity as well when upgrading legacy provisional records.
         scope = f"""request_id IN ({markers})
                     AND session_id = ?
                     AND request_model GLOB 'webai2pc-mcp/*' AND data_source = 'proxy'
                     AND ((provider_id='openai-official' AND provider_type='chatgpt_dot' AND app_type='codex')
+                      OR (provider_id='local-mcp' AND provider_type='mcp_local' AND app_type='mcp')
                       OR (provider_id='gemini-official' AND provider_type='gemini_web' AND app_type='gemini'))"""
         args = [*batch, session_id]
+        if platform:
+            scope += " AND (provider_type = ? OR (? = 'mcp_local' AND provider_type = 'gemini_web'))"
+            args.extend([platform, platform])
         conn.execute(f"DELETE FROM proxy_request_logs WHERE {scope}", args)
         if conn.execute(f"SELECT 1 FROM proxy_request_logs WHERE {scope} LIMIT 1", args).fetchone():
-            raise sqlite3.IntegrityError("CC Switch retained a superseded WebAI2PC call")
+            raise sqlite3.IntegrityError("CC Switch retained a superseded DotWeb2PC call")
 
 
 def _retire_replaced_cc_call(conn: sqlite3.Connection, request_id: str, session_id: str, turn_id: str) -> None:
     # A late provisional write is safe to remove only after its replacement commits.
-    if conn.execute(
-        "SELECT 1 FROM proxy_request_logs WHERE request_id = ? AND session_id = ? "
+    replacement = conn.execute(
+        "SELECT provider_type FROM proxy_request_logs WHERE request_id = ? AND session_id = ? "
         "AND request_model GLOB 'webai2pc-task/*' AND data_source = 'proxy'",
         (turn_id, session_id),
-    ).fetchone():
-        _retire_cc_switch_calls(conn, [request_id], session_id)
+    ).fetchone()
+    if replacement is not None:
+        _retire_cc_switch_calls(conn, [request_id], session_id, platform=replacement[0])
 
 
 def _int_or_default(value: Any, default: int) -> int:
@@ -743,7 +1009,7 @@ def _int_or_default(value: Any, default: int) -> int:
 
 def _is_anonymous_or_transport_session(session_key: str) -> bool:
     sk = str(session_key or "").strip().lower()
-    return sk in ANONYMOUS_SESSION_KEYS or sk in {"gemini-web:new", "chatgpt-dot:new"} or sk.startswith("mcp-sid:")
+    return sk in ANONYMOUS_SESSION_KEYS or sk == "chatgpt-dot:new" or sk.startswith("mcp-sid:")
 
 
 def record_mcp_call(
@@ -761,6 +1027,9 @@ def record_mcp_call(
     user_agent: str = "",
     recorded_ts: Optional[float] = None,
     client_name: str = "",
+    client_id: str = "",
+    account_hint: str = "",
+    pool_snapshot: Optional[Future[_UsagePool]] = None,
 ) -> None:
     """Record a single MCP tool execution into local SQLite and real-time sync to CC Switch."""
     try:
@@ -771,6 +1040,25 @@ def record_mcp_call(
             or _is_chatgpt_dot_identifier(session_key)
             or _is_openai_transport_client(client_platform, user_agent, client_name)
         )
+        pool = _EMPTY_POOL
+        pool_label = pool_basis = ""
+        if should_read_usage_pool(client_platform, user_agent, client_name, caller, session_key):
+            try:
+                # Dispatcher captures at request start, before a long tool or a queued
+                # writer can observe a later account switch. Direct callers run here.
+                pool = (pool_snapshot.result(timeout=0.05) if pool_snapshot is not None
+                        else read_usage_pool(state_root))
+                pool_label, pool_basis = _pool_account(
+                    pool, str(client_name or ""), client_id,
+                    account_hint if is_chatgpt_dot else "", session_key,
+                )
+            except Exception:
+                # A missing, busy or malformed snapshot must not drop the call.
+                pass
+            if pool_basis == "match":
+                is_chatgpt_dot = True
+            elif not is_chatgpt_dot:
+                pool_label = pool_basis = ""
         if is_chatgpt_dot and session_key == "mcp:default":
             session_key = "chatgpt-dot"
         # Tool arguments are model-generated text output; never collapse Base64 args to 258-token images.
@@ -782,7 +1070,9 @@ def record_mcp_call(
             if is_chatgpt_dot
             else str(settings.get("default_model") or DEFAULT_MODEL)
         )
-        default_account_label = "ChatGPT Dot" if is_chatgpt_dot else "MCP Local"
+        step_platform = "chatgpt_dot" if is_chatgpt_dot else "mcp_local"
+        account_key = pool.slot_keys[pool_label] if pool_label else ""
+        default_account_label = pool_label or ("ChatGPT Dot" if is_chatgpt_dot else "MCP Local")
         sys_overhead = _int_or_default(settings.get("system_overhead_tokens"), DEFAULT_SYSTEM_OVERHEAD_TOKENS)
         schema_overhead = _int_or_default(settings.get("mcp_schema_tokens"), DEFAULT_MCP_SCHEMA_TOKENS)
         cc_db = Path(str(settings.get("cc_switch_db_path") or _default_cc_switch_db_path()))
@@ -798,10 +1088,8 @@ def record_mcp_call(
                     "SELECT * FROM task_sessions WHERE session_key = ?", (session_key,)
                 ).fetchone()
                 is_anon_bucket = _is_anonymous_or_transport_session(session_key)
-                if row is not None and not is_anon_bucket and row["source"] != "mcp_only":
-                    model_used = str(row["model"] or default_model)
-                else:
-                    model_used = default_model
+                context_before, prev_ts, browser_model = _platform_context(conn, row, step_platform, account_key)
+                model_used = browser_model or default_model
                 ctx_cap = ANONYMOUS_MAX_CONTEXT_TOKENS if is_anon_bucket else MAX_CONTEXT_TOKENS
                 call_duration_sec = max(0.0, float(duration_ms or 0.0)) / 1000.0
                 call_start_ts = max(0.0, now - call_duration_sec)
@@ -809,16 +1097,10 @@ def record_mcp_call(
                 if is_anon_bucket:
                     # A transport/bucket is not a conversation. Count only the observed payload.
                     step_uncached_in, step_cache_read, new_ctx = result_tokens, 0, 0
-                    turn_inc = int(row is None or call_start_ts - float(row["updated_at"] or 0) > PARALLEL_BURST_WINDOW_SEC)
-                elif row is None:
-                    step_uncached_in = sys_overhead + schema_overhead + result_tokens
-                    step_cache_read = 0
-                    new_ctx = min(ctx_cap, step_uncached_in + arg_tokens)
-                    turn_inc = 1
+                    turn_inc = int(prev_ts is None or call_start_ts - prev_ts > PARALLEL_BURST_WINDOW_SEC)
                 else:
-                    prev_ctx = min(ctx_cap, int(row["cumulative_context_tokens"] or 0))
-                    prev_ts = float(row["updated_at"] or 0.0)
-                    effective_dt = max(0.0, call_start_ts - prev_ts)
+                    prev_ctx = min(ctx_cap, context_before)
+                    effective_dt = max(0.0, call_start_ts - (prev_ts or 0.0))
 
                     if prev_ctx == 0:
                         step_cache_read = 0
@@ -855,8 +1137,10 @@ def record_mcp_call(
                         arg_bytes, arg_tokens, result_bytes, result_tokens,
                         is_error, duration_ms, ingested_turn_id,
                         step_input_tokens, step_cache_read_tokens, step_output_tokens,
-                        step_cost_usd, cc_request_id, cc_switch_synced, step_turn_inc, step_context_delta, step_model
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        step_cost_usd, cc_request_id, cc_switch_synced, step_turn_inc, step_context_delta,
+                        step_model, step_platform, step_account_label, step_account_basis,
+                        step_account_key, step_pricing_model
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         now,
@@ -877,8 +1161,13 @@ def record_mcp_call(
                         cc_req_id,
                         1 if synced else 0,
                         turn_inc,
-                        new_ctx - (int(row["cumulative_context_tokens"]) if row is not None else 0),
+                        new_ctx - context_before,
                         model_used,
+                        step_platform,
+                        pool_label,
+                        pool_basis,
+                        account_key,
+                        pricing_model,
                     ),
                 )
 
@@ -928,7 +1217,7 @@ def record_mcp_call(
                             output_tokens = ?,
                             mcp_arg_tokens = mcp_arg_tokens + ?,
                             mcp_result_tokens = mcp_result_tokens + ?,
-                            cumulative_context_tokens = ?,
+                            cumulative_context_tokens = cumulative_context_tokens + ?,
                             pricing_model = ?,
                             total_cost_usd = ?,
                             latency_ms = latency_ms + ?,
@@ -937,7 +1226,7 @@ def record_mcp_call(
                         WHERE session_key = ?
                         """,
                         (
-                            model_used,
+                            model_used if row["source"] == "mcp_only" else row["model"],
                             turn_inc,
                             err_inc,
                             tot_in,
@@ -945,7 +1234,7 @@ def record_mcp_call(
                             tot_out,
                             arg_tokens,
                             result_tokens,
-                            new_ctx,
+                            new_ctx - context_before,
                             pricing_model,
                             _format_decimal(tot_cost),
                             int(round(duration_ms or 0)),
@@ -967,7 +1256,7 @@ def record_mcp_call(
                     c_chk = _open_usage_db(state_root)
                     try:
                         r_chk = c_chk.execute(
-                            "SELECT ingested_turn_id FROM mcp_tool_calls WHERE cc_request_id = ?",
+                            "SELECT ingested_turn_id, step_platform FROM mcp_tool_calls WHERE cc_request_id = ?",
                             (cc_req_id,),
                         ).fetchone()
                         still_pending = r_chk is not None and not str(r_chk["ingested_turn_id"] or "")
@@ -977,6 +1266,7 @@ def record_mcp_call(
                     synced, synced_pm, synced_cost = _sync_record_to_cc_switch(
                         cc_db,
                         request_id=cc_req_id,
+                        platform=r_chk["step_platform"],
                         model=model_used,
                         request_model=f"webai2pc-mcp/{str(base_name or tool_name or 'tool')[:48]}",
                         session_id=session_key,
@@ -1004,8 +1294,9 @@ def record_mcp_call(
                                 if r_now is not None and not replaced_by:
                                     cost_delta = _parse_decimal(synced_cost) - _parse_decimal(r_now["step_cost_usd"])
                                     c_upd.execute(
-                                        "UPDATE mcp_tool_calls SET cc_switch_synced = 1, step_cost_usd = ? WHERE id = ?",
-                                        (synced_cost, int(r_now["id"])),
+                                        "UPDATE mcp_tool_calls SET cc_switch_synced = 1, step_cost_usd = ?, "
+                                        "step_pricing_model = ? WHERE id = ?",
+                                        (synced_cost, synced_pm or pricing_model, int(r_now["id"])),
                                     )
                                     s_row = c_upd.execute(
                                         "SELECT total_cost_usd FROM task_sessions WHERE session_key = ?",
@@ -1094,10 +1385,25 @@ def ingest_browser_turn(state_root: Path, payload: Dict[str, Any]) -> Dict[str, 
     now = time.time()
     settings = get_usage_settings(state_root)
     raw_sid = str(payload.get("session_id") or payload.get("session_key") or "").strip()
-    session_key = _normalize_session_key(raw_sid or "gemini-web:new")
+    session_key = _normalize_session_key(raw_sid or "chatgpt-dot:new")
     account_label = _normalize_account_label(payload.get("account_label") or payload.get("account") or "")
-    model = str(payload.get("model") or settings.get("default_model") or DEFAULT_MODEL).strip()
-    source = str(payload.get("source") or "ferdium_task").strip()[:40]
+    model = str(payload.get("model") or settings.get("default_chatgpt_dot_model") or DEFAULT_MODEL).strip()
+    # Legacy clients used a distinct session namespace and omitted the field.
+    # A stored/explicit blank source is not a default, and remains unassigned.
+    default_source = "gemini_task" if session_key.startswith("gemini-web:") else "chatgpt_dot_web"
+    source = str(payload.get("source", default_source) or "").strip()[:40]
+    platform = _browser_platform(source)
+    # Only Studio sees pool display names. Keep the browser ingest receipt
+    # (including retries) identical to the producer's own account label.
+    pool_label = pool_basis = account_key = ""
+    if platform == "chatgpt_dot":
+        pool = read_usage_pool(state_root)
+        pool_label, pool_basis = _pool_account(pool, account_label, session=session_key)
+        if account_label.casefold() not in _DOT_GENERIC and pool_basis not in ("match", "room"):
+            pool_label = pool_basis = ""
+        account_key = pool.slot_keys.get(pool_label, "")
+    if not account_key and account_label.casefold() not in _DOT_GENERIC:
+        account_key = "label:" + _usage_hint_key(account_label).hex()
     supplied_id = str(payload.get("request_id") or "").strip()
     turn_id = supplied_id or f"webai2pc-task:{uuid.uuid4().hex[:16]}"
     # A request ID identifies a completed observation, not an editable running total.
@@ -1145,8 +1451,8 @@ def ingest_browser_turn(state_root: Path, payload: Dict[str, Any]) -> Dict[str, 
                     existing_dict = dict(existing)
                     counts = conn.execute(
                         "SELECT SUM(arg_tokens), SUM(result_tokens) FROM mcp_tool_calls "
-                        "WHERE ingested_turn_id = ? AND ingested_turn_id != ''",
-                        (turn_id,),
+                        "WHERE ingested_turn_id = ? AND ingested_turn_id != '' AND session_key = ? AND step_platform = ?",
+                        (turn_id, session_key, _browser_platform(existing["source"])),
                     ).fetchone()
                     existing_mcp_arg = int(counts[0] or 0)
                     existing_mcp_res = int(counts[1] or 0)
@@ -1166,26 +1472,50 @@ def ingest_browser_turn(state_root: Path, payload: Dict[str, Any]) -> Dict[str, 
                     raise _WaitForExistingSync()
             is_anon_turn = _is_anonymous_or_transport_session(session_key)
             # Time proximity limits an exact match; it cannot establish ownership by itself.
-            mcp_rows = [] if is_anon_turn else conn.execute(
+            mcp_rows = [] if is_anon_turn or not platform else conn.execute(
                 "SELECT * FROM mcp_tool_calls WHERE ingested_turn_id = '' AND session_key = ? "
-                "AND ts >= ? AND ts <= ? ORDER BY ts ASC",
-                (session_key, turn_start - 3.0, turn_end + 3.0),
+                "AND step_platform = ? AND ts >= ? AND ts <= ? ORDER BY ts ASC",
+                (session_key, platform, turn_start - 3.0, turn_end + 3.0),
             ).fetchall()
 
+            if mcp_rows and platform == "chatgpt_dot":
+                # Never replace a named producer or a room binding with a nearby
+                # call. An unlabelled call can still be attributed by the turn.
+                if pool_basis in ("match", "room") or account_label.casefold() not in _DOT_GENERIC:
+                    mcp_rows = [r for r in mcp_rows if r["step_account_key"] == account_key
+                                or not (r["step_account_key"] or r["step_account_label"])]
+                elif mcp_rows[0]["step_account_key"] and len({r["step_account_key"] for r in mcp_rows}) == 1:
+                    # A generic turn may inherit one frozen owner, not today's active slot.
+                    account_key = mcp_rows[0]["step_account_key"]
+                    pool_label = mcp_rows[0]["step_account_label"]
+                    bases = {r["step_account_basis"] for r in mcp_rows}
+                    pool_basis = next(iter(bases)) if len(bases) == 1 else "mixed"
+                else:
+                    # Multiple named owners are ambiguous. Keep their charges
+                    # pending for the corresponding explicit turns.
+                    mcp_rows = [r for r in mcp_rows if not (r["step_account_key"] or r["step_account_label"])]
+                    pool_label = pool_basis = account_key = ""
             _remove_provisional_steps(conn, mcp_rows)
+            # Mark exactly the priced rows inside the same transaction so that
+            # reconstructing a mixed prefix cannot count their estimates twice.
+            conn.executemany(
+                "UPDATE mcp_tool_calls SET ingested_turn_id = ? WHERE id = ?",
+                ((turn_id, r["id"]) for r in mcp_rows),
+            )
             prev_row = conn.execute(
                 "SELECT * FROM task_sessions WHERE session_key = ?", (session_key,)
             ).fetchone()
             turn_ctx_cap = ANONYMOUS_MAX_CONTEXT_TOKENS if is_anon_turn else MAX_CONTEXT_TOKENS
-            prev_ctx = min(turn_ctx_cap, int(prev_row["cumulative_context_tokens"] or 0)) if prev_row and not is_anon_turn else 0
-            prev_ts = float(prev_row["updated_at"] or 0.0) if prev_row else 0.0
+            context_before, prev_ts, _ = ((0, None, "") if is_anon_turn
+                                          else _platform_context(conn, prev_row, platform, account_key))
+            prev_ctx = min(turn_ctx_cap, context_before)
 
             running_ctx = prev_ctx if prev_ctx > 0 else (sys_overhead + schema_overhead)
             fresh_user = max(1, prompt_tokens + attachment_tokens)
 
             turn_uncached_in = 0
             turn_cache_read = 0
-            if prev_ctx >= CACHE_MIN_TOKENS and (turn_start - prev_ts) <= CACHE_TTL_SEC:
+            if prev_ctx >= CACHE_MIN_TOKENS and prev_ts is not None and (turn_start - prev_ts) <= CACHE_TTL_SEC:
                 turn_cache_read += prev_ctx
                 turn_uncached_in += fresh_user
             else:
@@ -1195,12 +1525,10 @@ def ingest_browser_turn(state_root: Path, payload: Dict[str, Any]) -> Dict[str, 
             mcp_arg_sum = 0
             mcp_res_sum = 0
             mcp_err_sum = 0
-            mcp_ids: List[int] = []
             provisional_cc_ids: List[str] = []
             last_mcp_ts: Optional[float] = None
             prev_step_ts: float = turn_start
             for r in mcp_rows:
-                mcp_ids.append(int(r["id"]))
                 if str(r["cc_request_id"] or "").strip():
                     provisional_cc_ids.append(str(r["cc_request_id"]).strip())
                 a_tok = int(r["arg_tokens"] or 0)
@@ -1230,13 +1558,6 @@ def ingest_browser_turn(state_root: Path, payload: Dict[str, Any]) -> Dict[str, 
             gen_ms = max(200, latency_ms - (first_token_ms or 0))
             tps = round(turn_output / (gen_ms / 1000.0), 1) if latency_ms > 0 else 0.0
 
-            if mcp_ids:
-                placeholders = ",".join("?" for _ in mcp_ids)
-                conn.execute(
-                    f"UPDATE mcp_tool_calls SET ingested_turn_id = ?, session_key = ? WHERE id IN ({placeholders})",
-                    [turn_id, session_key] + mcp_ids,
-                )
-
             synced = False
             pricing_model, _, _, _, turn_cost = _compute_cost_usd(
                 cc_db, model, settings, turn_uncached_in, turn_output, turn_cache_read
@@ -1248,8 +1569,9 @@ def ingest_browser_turn(state_root: Path, payload: Dict[str, Any]) -> Dict[str, 
                 INSERT INTO task_turns (
                     request_id, ts, session_key, account_label, source, model, pricing_model,
                     mcp_calls, input_tokens, cache_read_tokens, output_tokens, reasoning_tokens,
-                    total_cost_usd, latency_ms, first_token_ms, tps, status_code, is_error, cc_switch_synced, ingest_signature, cc_created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    total_cost_usd, latency_ms, first_token_ms, tps, status_code, is_error, cc_switch_synced,
+                    ingest_signature, cc_created_at, turn_context_delta, pool_label, pool_basis, account_key
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     turn_id,
@@ -1259,7 +1581,7 @@ def ingest_browser_turn(state_root: Path, payload: Dict[str, Any]) -> Dict[str, 
                     source,
                     model,
                     pricing_model,
-                    len(mcp_ids),
+                    len(mcp_rows),
                     turn_uncached_in,
                     turn_cache_read,
                     turn_output,
@@ -1273,6 +1595,10 @@ def ingest_browser_turn(state_root: Path, payload: Dict[str, Any]) -> Dict[str, 
                     1 if synced else 0,
                     signature,
                     created_at,
+                    running_ctx - context_before,
+                    pool_label,
+                    pool_basis,
+                    account_key,
                 ),
             )
 
@@ -1293,7 +1619,7 @@ def ingest_browser_turn(state_root: Path, payload: Dict[str, Any]) -> Dict[str, 
                         source,
                         model,
                         pricing_model,
-                        len(mcp_ids),
+                        len(mcp_rows),
                         is_error + mcp_err_sum,
                         turn_uncached_in,
                         turn_cache_read,
@@ -1344,7 +1670,7 @@ def ingest_browser_turn(state_root: Path, payload: Dict[str, Any]) -> Dict[str, 
                         source,
                         model,
                         pricing_model,
-                        len(mcp_ids),
+                        len(mcp_rows),
                         is_error + mcp_err_sum,
                         new_in,
                         new_cr,
@@ -1352,7 +1678,7 @@ def ingest_browser_turn(state_root: Path, payload: Dict[str, Any]) -> Dict[str, 
                         new_reason,
                         mcp_arg_sum,
                         mcp_res_sum,
-                        running_ctx,
+                        running_ctx if is_anon_turn else int(prev_row["cumulative_context_tokens"]) + running_ctx - context_before,
                         _format_decimal(new_cost),
                         latency_ms,
                         first_token_ms,
@@ -1382,11 +1708,12 @@ def ingest_browser_turn(state_root: Path, payload: Dict[str, Any]) -> Dict[str, 
                 c_ref.close()
         return existing_wait_receipt
 
-    if settings.get("cc_switch_sync_enabled"):
+    if platform and settings.get("cc_switch_sync_enabled"):
         with _CC_SYNC_LOCK:
             synced, synced_pm, synced_cost = _sync_record_to_cc_switch(
                 cc_db,
                 request_id=turn_id,
+                platform=platform,
                 model=model,
                 request_model=f"webai2pc-task/{model}",
                 session_id=session_key,
@@ -1439,7 +1766,7 @@ def ingest_browser_turn(state_root: Path, payload: Dict[str, Any]) -> Dict[str, 
         "output_tokens": turn_output,
         "reasoning_tokens": thought_tokens,
         "tps": tps,
-        "mcp_calls_merged": len(mcp_ids),
+        "mcp_calls_merged": len(mcp_rows),
         "mcp_arg_tokens": mcp_arg_sum,
         "mcp_result_tokens": mcp_res_sum,
         "total_cost_usd": turn_cost_str,
@@ -1461,9 +1788,12 @@ def sync_unsynced_mcp_sessions_to_cc_switch(state_root: Path) -> Dict[str, Any]:
     with _DB_LOCK:
         conn = _open_usage_db(state_root)
         try:
-            unknown_models = conn.execute(
+            # Old records lack a trustworthy platform. Keep them locally instead
+            # of guessing from the model or a later caller sharing the session.
+            unknown_steps = conn.execute(
                 "SELECT COUNT(*) FROM mcp_tool_calls WHERE cc_switch_synced = 0 "
-                "AND ingested_turn_id = '' AND step_model = ''"
+                "AND ingested_turn_id = '' AND (COALESCE(step_model,'') = '' "
+                "OR COALESCE(step_platform,'') NOT IN ('chatgpt_dot','mcp_local'))"
             ).fetchone()[0]
             call_rows = [
                 dict(r)
@@ -1471,35 +1801,44 @@ def sync_unsynced_mcp_sessions_to_cc_switch(state_root: Path) -> Dict[str, Any]:
                     """
                     SELECT id, ts, session_key, tool_name, base_name,
                            is_error, duration_ms, step_input_tokens, step_cache_read_tokens, step_output_tokens,
-                           cc_request_id, step_model
+                           cc_request_id, step_model, step_platform
                     FROM mcp_tool_calls
                     WHERE cc_switch_synced = 0 AND ingested_turn_id = '' AND step_model != ''
+                      AND step_platform IN ('chatgpt_dot','mcp_local')
                     ORDER BY ts ASC
                     LIMIT 500
                     """
                 ).fetchall()
             ]
+            known_sources = tuple(_BROWSER_PLATFORMS)
+            markers = ",".join("?" for _ in known_sources)
+            # Filter before LIMIT so unknown history cannot starve later known turns.
+            unknown_steps += conn.execute(
+                f"SELECT COUNT(*) FROM task_turns WHERE cc_switch_synced=0 "
+                f"AND COALESCE(source,'') NOT IN ({markers})",
+                known_sources,
+            ).fetchone()[0]
             pending = [
-                dict(r)
-                for r in conn.execute(
-                    "SELECT * FROM task_turns WHERE cc_switch_synced=0 ORDER BY id LIMIT 500"
-                ).fetchall()
+                dict(r) for r in conn.execute(
+                    f"SELECT * FROM task_turns WHERE cc_switch_synced=0 AND source IN ({markers}) ORDER BY id LIMIT 500",
+                    known_sources,
+                )
             ]
             if pending:
-                ids = [r["request_id"] for r in pending]
-                markers = ",".join("?" for _ in ids)
-                for rid, cid in conn.execute(
-                    f"""SELECT ingested_turn_id, cc_request_id FROM mcp_tool_calls
+                owners = {r["request_id"]: (r["session_key"], _browser_platform(r["source"])) for r in pending}
+                markers = ",".join("?" for _ in owners)
+                for rid, cid, sid, platform in conn.execute(
+                    f"""SELECT ingested_turn_id, cc_request_id, session_key, step_platform FROM mcp_tool_calls
                         WHERE ingested_turn_id IN ({markers})""",
-                    ids,
+                    tuple(owners),
                 ):
-                    if cid:
+                    if cid and owners[rid] == (sid, platform):
                         staged.setdefault(rid, []).append(cid)
         finally:
             conn.close()
 
     synced_turn_ids: List[int] = []
-    synced_calls: List[Tuple[int, str, str]] = []
+    synced_calls: List[Tuple[int, str, str, str]] = []
     touched_sessions: set = set()
     with _CC_SYNC_LOCK:
         for turn in pending:
@@ -1507,6 +1846,7 @@ def sync_unsynced_mcp_sessions_to_cc_switch(state_root: Path) -> Dict[str, Any]:
             ok, _, _ = _sync_record_to_cc_switch(
                 cc_db,
                 request_id=rid,
+                platform=_browser_platform(turn["source"]),
                 model=model,
                 request_model=f"webai2pc-task/{model}",
                 session_id=sid,
@@ -1534,6 +1874,7 @@ def sync_unsynced_mcp_sessions_to_cc_switch(state_root: Path) -> Dict[str, Any]:
             ok, _pm, cost_s = _sync_record_to_cc_switch(
                 cc_db,
                 request_id=req_id,
+                platform=row["step_platform"],
                 model=model,
                 request_model=f"webai2pc-mcp/{str(row['base_name'] or row['tool_name'] or 'tool')[:48]}",
                 session_id=sid,
@@ -1549,7 +1890,7 @@ def sync_unsynced_mcp_sessions_to_cc_switch(state_root: Path) -> Dict[str, Any]:
             if ok:
                 synced_count += 1
                 touched_sessions.add(sid)
-                synced_calls.append((int(row["id"]), req_id, cost_s))
+                synced_calls.append((int(row["id"]), req_id, cost_s, _pm))
 
     raced_calls: List[Tuple[str, str, str]] = []
     if synced_turn_ids or synced_calls:
@@ -1559,10 +1900,11 @@ def sync_unsynced_mcp_sessions_to_cc_switch(state_root: Path) -> Dict[str, Any]:
                 conn.execute("BEGIN IMMEDIATE")
                 for tid in synced_turn_ids:
                     conn.execute("UPDATE task_turns SET cc_switch_synced=1 WHERE id=?", (tid,))
-                for cid, req_id, cost_s in synced_calls:
+                for cid, req_id, cost_s, pm in synced_calls:
                     updated = conn.execute(
-                        "UPDATE mcp_tool_calls SET cc_switch_synced = 1, cc_request_id = ?, step_cost_usd = ? WHERE id = ? AND ingested_turn_id = ''",
-                        (req_id, cost_s, cid),
+                        "UPDATE mcp_tool_calls SET cc_switch_synced = 1, cc_request_id = ?, step_cost_usd = ?, "
+                        "step_pricing_model = ? WHERE id = ? AND ingested_turn_id = ''",
+                        (req_id, cost_s, pm, cid),
                     )
                     if not updated.rowcount:
                         adopted = conn.execute(
@@ -1587,10 +1929,10 @@ def sync_unsynced_mcp_sessions_to_cc_switch(state_root: Path) -> Dict[str, Any]:
         except sqlite3.Error:
             return {"ok": False, "synced_count": synced_count, "error": "部分重复的临时记录未能清理。"}
     failed_count = len(pending) + len(call_rows) - synced_count
-    if failed_count or unknown_models:
-        error = f"{failed_count + unknown_models} 条记录未同步，已保留。"
-        if unknown_models:
-            error += f"其中 {unknown_models} 条旧记录没有模型快照，未重新估价。"
+    if failed_count or unknown_steps:
+        error = f"{failed_count + unknown_steps} 条记录未同步，已保留。"
+        if unknown_steps:
+            error += f"其中 {unknown_steps} 条旧记录缺少模型快照或来源快照，未重新归因或估价。"
         return {"ok": False, "synced_count": synced_count, "error": error}
     return {"ok": True, "synced_count": synced_count}
 
@@ -1613,8 +1955,8 @@ def _inspect_cc_switch_status(cc_db: Path) -> Dict[str, Any]:
     info: Dict[str, Any] = {
         "exists": cc_db.exists(),
         "db_path": str(cc_db),
-        "gemini_models": [],
-        "gemini_web_rows": 0,
+        "chatgpt_models": [],
+        "chatgpt_dot_rows": 0,
     }
     if not cc_db.exists():
         return info
@@ -1624,17 +1966,17 @@ def _inspect_cc_switch_status(cc_db: Path) -> Dict[str, Any]:
         models = [
             str(r["model_id"])
             for r in conn.execute(
-                "SELECT model_id FROM model_pricing WHERE model_id LIKE 'gemini%' ORDER BY model_id"
+                "SELECT model_id FROM model_pricing WHERE model_id LIKE 'gpt-%' ORDER BY model_id"
             ).fetchall()
         ]
         cnt = int(
             conn.execute(
-                "SELECT COUNT(*) FROM proxy_request_logs WHERE provider_type = 'gemini_web'"
+                "SELECT COUNT(*) FROM proxy_request_logs WHERE provider_type = 'chatgpt_dot'"
             ).fetchone()[0]
         )
         conn.close()
-        info["gemini_models"] = models
-        info["gemini_web_rows"] = cnt
+        info["chatgpt_models"] = models
+        info["chatgpt_dot_rows"] = cnt
     except Exception as exc:
         info["error"] = str(exc)
     return info
@@ -1701,7 +2043,9 @@ def get_usage_overview(
                 dict(r)
                 for r in conn.execute(
                     """
-                    SELECT c.*, t.cc_switch_synced AS turn_cc_switch_synced, t.model AS turn_model
+                    SELECT c.*, t.cc_switch_synced AS turn_cc_switch_synced, t.model AS turn_model,
+                           t.pricing_model AS turn_pricing_model, t.source AS turn_source, t.account_label AS turn_account,
+                           t.pool_basis AS turn_pool_basis, t.pool_label AS turn_pool_label
                     FROM mcp_tool_calls AS c
                     LEFT JOIN task_turns AS t ON t.request_id = c.ingested_turn_id
                     WHERE c.ts >= ? ORDER BY c.ts DESC
@@ -1713,13 +2057,33 @@ def get_usage_overview(
             conn.close()
 
     # Collect filter dropdown options before applying filters
-    opt_accounts = sorted({str(s.get("account_label") or "MCP Local") for s in all_sessions})
+    def _call_account(call: Dict[str, Any], session: Dict[str, Any]) -> str:
+        if call.get("step_platform") == "chatgpt_dot" and call.get("step_account_label"):
+            return str(call["step_account_label"])
+        # Never backfill a historical row using the current pool or a shared session.
+        if not call.get("ingested_turn_id"):
+            return {"chatgpt_dot": "ChatGPT Dot", "mcp_local": "MCP Local"}.get(call.get("step_platform"), "Unknown")
+        return str(call.get("turn_pool_label") or call.get("turn_account") or session.get("account_label") or "Unknown")
+
+    def _call_source(call: Dict[str, Any]) -> str:
+        if call.get("ingested_turn_id"):
+            return str(call.get("turn_source") or "unknown")
+        return "mcp_only" if call.get("step_platform") in {"mcp_local", "chatgpt_dot"} else "unknown"
+
+    sess_map = {str(s["session_key"]): s for s in all_sessions}
+    opt_accounts = sorted(
+        {str(t.get("pool_label") or t.get("account_label") or "MCP Local") for t in all_turns}
+        | {_call_account(c, sess_map.get(c["session_key"], {})) for c in all_calls}
+    )
     opt_models = sorted(
         {str(t["model"]) for t in all_turns if t.get("model")}
         | {str(c.get("turn_model") or c["step_model"]) for c in all_calls
            if c.get("turn_model") or c.get("step_model")}
     )
-    opt_sources = sorted({str(s.get("source") or "mcp_only") for s in all_sessions})
+    opt_sources = sorted(
+        {str(s.get("source") or "unknown") for s in all_sessions + all_turns}
+        | {_call_source(c) for c in all_calls}
+    )
 
     def _match_item(acc: str, mod: str, src: str, is_err: bool, extra_text: str = "") -> bool:
         if acc_f and acc != acc_f:
@@ -1741,9 +2105,9 @@ def get_usage_overview(
     # Build unified realtime feed: task turns and MCP calls (including merged calls).
     realtime_rows: List[Dict[str, Any]] = []
     for t in all_turns:
-        acc = str(t.get("account_label") or "MCP Local")
+        acc = str(t.get("pool_label") or t.get("account_label") or "MCP Local")
         mod = str(t.get("model") or DEFAULT_MODEL)
-        src = str(t.get("source") or "ferdium_task")
+        src = str(t.get("source") or "unknown")
         is_err = bool(t.get("is_error"))
         if _match_item(acc, mod, src, is_err, str(t.get("session_key") or "")):
             realtime_rows.append(
@@ -1751,6 +2115,10 @@ def get_usage_overview(
                     "kind": "task_turn",
                     "ts": float(t.get("ts") or 0),
                     "account_label": acc,
+                    "account_basis": str(t.get("pool_basis") or ""),
+                    "_pricing_model": t.get("pricing_model"),
+                    "_context_delta": int(t.get("turn_context_delta") or 0),
+                    "_turn_inc": 1,
                     "source": src,
                     "model": mod,
                     "session_key": str(t.get("session_key") or ""),
@@ -1768,12 +2136,11 @@ def get_usage_overview(
                 }
             )
 
-    sess_map = {str(s["session_key"]): s for s in all_sessions}
     for c in all_calls:
         s_meta = sess_map.get(str(c.get("session_key") or ""), {})
-        acc = str(s_meta.get("account_label") or "MCP Local")
+        acc = _call_account(c, s_meta)
         mod = str(c.get("turn_model") or c.get("step_model") or "")
-        src = str(s_meta.get("source") or "mcp_only")
+        src = _call_source(c)
         is_err = bool(c.get("is_error"))
         if _match_item(acc, mod, src, is_err, f"{c.get('base_name','')} {c.get('session_key','')}"):
             step_in = int(c.get("step_input_tokens") or 0) or int(c.get("result_tokens") or 0)
@@ -1789,6 +2156,10 @@ def get_usage_overview(
                     "kind": "mcp_call",
                     "ts": float(c.get("ts") or 0),
                     "account_label": acc,
+                    "account_basis": str(c.get("step_account_basis") or c.get("turn_pool_basis") or ""),
+                    "_pricing_model": c.get("turn_pricing_model") or c.get("step_pricing_model"),
+                    "_context_delta": int(c.get("step_context_delta") or 0),
+                    "_turn_inc": _int_or_default(c.get("step_turn_inc"), 1),
                     "source": src,
                     "model": mod,
                     "session_key": str(c.get("session_key") or ""),
@@ -1809,8 +2180,42 @@ def get_usage_overview(
                 }
             )
     realtime_rows.sort(key=lambda x: x["ts"], reverse=True)
-    matched_sessions = {r["session_key"] for r in realtime_rows}
-    filtered_sessions = [s for s in all_sessions if s["session_key"] in matched_sessions]
+    # One MCP transport can serve several accounts. Build each displayed session
+    # from its matching observations before LIMIT, not the lifetime task_sessions
+    # row (which has just one mutable account label).
+    matched_sessions: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    for r in realtime_rows:
+        sid, owner = r["session_key"], r["account_label"]
+        key = (sid, owner)
+        if key not in matched_sessions:
+            matched_sessions[key] = {
+                "session_key": sid, "account_label": owner, "account_basis": r["account_basis"],
+                "source": r["source"], "model": r["model"], "updated_at": r["ts"],
+                "pricing_model": r["_pricing_model"] or "",
+                "turn_count": 0, "mcp_call_count": 0, "error_count": 0,
+                "input_tokens": 0, "cache_read_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0,
+                "mcp_arg_tokens": 0, "mcp_result_tokens": 0, "cumulative_context_tokens": 0,
+                "total_cost_usd": Decimal(0), "latency_ms": 0, "first_token_ms": None, "cc_switch_synced": 0,
+            }
+        item = matched_sessions[key]
+        item["error_count"] += int(r["is_error"])
+        item["cc_switch_synced"] |= int(r["cc_switch_synced"])
+        if item["first_token_ms"] is None:
+            item["first_token_ms"] = r["first_token_ms"]
+        if r["kind"] == "mcp_call":
+            item["mcp_call_count"] += 1
+            item["mcp_arg_tokens"] += r["_arg_tokens"]
+            item["mcp_result_tokens"] += r["_result_tokens"]
+        if not r.get("_ingested"):
+            item["turn_count"] += r["_turn_inc"]
+            item["cumulative_context_tokens"] += r["_context_delta"]
+            for field in ("input_tokens", "cache_read_tokens", "output_tokens", "reasoning_tokens", "latency_ms"):
+                item[field] += r[field]
+            item["total_cost_usd"] += _parse_decimal(r["total_cost_usd"])
+    filtered_sessions = list(matched_sessions.values())
+    for item in filtered_sessions:
+        item["turn_count"] = max(1, item["turn_count"])
+        item["total_cost_usd"] = _format_decimal(item["total_cost_usd"])
 
     # Aggregate exact CPA KPIs over the selected time range (turns + uningested MCP calls, no double-count)
     tot_in = 0
@@ -1874,6 +2279,8 @@ def get_usage_overview(
                 "source": r["source"],
                 "model": r["model"],
                 "sessions": set(),
+                "pool_calls": 0,
+                "inferred_calls": 0,
                 "calls": 0,
                 "failed": 0,
                 "input_tokens": 0,
@@ -1887,6 +2294,8 @@ def get_usage_overview(
                 "elapsed_list": [],
             }
         b["sessions"].add(r["session_key"])
+        b["pool_calls"] += int(bool(r["account_basis"]))
+        b["inferred_calls"] += int(r["account_basis"] in ("active", "running", "recent", "mixed", "hint"))
         b["calls"] += 1
         b["failed"] += int(r["is_error"])
         if not r.get("_ingested"):
@@ -1916,6 +2325,8 @@ def get_usage_overview(
                 "source": b["source"],
                 "model": b["model"],
                 "session_count": len(b["sessions"]),
+                "pool_calls": b["pool_calls"],
+                "inferred_calls": b["inferred_calls"],
                 "calls": b["calls"],
                 "failed": b["failed"],
                 "success_rate": s_rate,
@@ -1937,9 +2348,9 @@ def get_usage_overview(
     tool_buckets: Dict[str, Dict[str, Any]] = {}
     for c in all_calls:
         s_meta = sess_map.get(str(c.get("session_key") or ""), {})
-        acc = str(s_meta.get("account_label") or "MCP Local")
+        acc = _call_account(c, s_meta)
         mod = str(c.get("turn_model") or c.get("step_model") or "")
-        src = str(s_meta.get("source") or "mcp_only")
+        src = _call_source(c)
         if not _match_item(acc, mod, src, bool(c.get("is_error")), str(c.get("base_name") or "")):
             continue
         bn = str(c.get("base_name") or c.get("tool_name") or "-")
@@ -2018,21 +2429,19 @@ def get_usage_overview(
 
 
 def build_task_tracker_script(studio_origin: str = "http://127.0.0.1:8096", *, for_ferdium: bool = False) -> str:
-    """Generate the Gemini Task (`v1/processSession` + DOM + Google Account) usage tracker script."""
+    """Generate ChatGPT Dot usage estimates for the local Studio dashboard."""
     origin = str(studio_origin or "http://127.0.0.1:8096").rstrip("/")
     header = (
-        "// WebAI2PC Gemini Task Usage Tracker (Ferdium Custom Website / Google Gemini user.js)\n"
-        "// Automatically detects Google account email + Ferdium service name, model, TTFT, TPS, and processSession.\n"
+        "// DotWeb2PC ChatGPT Dot Usage Tracker (Ferdium user.js)\n"
         if for_ferdium
         else (
             "// ==UserScript==\n"
-            "// @name         WebAI2PC Gemini & ChatGPT Dot Usage Tracker\n"
-            "// @namespace    local.webai2pc.task-usage-tracker\n"
-            "// @version      1.2.0\n"
-            "// @description  Captures Gemini Task & ChatGPT Dot turns (account + TTFT/TPS + thinking) and merges with WebAI2PC MCP payloads.\n"
-            "// @match        *://gemini.google.com/*\n"
-            "// @match        *://chatgpt.com/*\n"
-            "// @match        *://chat.openai.com/*\n"
+            "// @name         DotWeb2PC ChatGPT Dot Usage Tracker\n"
+            "// @namespace    local.dotweb2pc.task-usage-tracker\n"
+            "// @version      1.3.3\n"
+            "// @description  Estimates ChatGPT Dot usage for the local DotWeb2PC console.\n"
+            "// @match        https://chatgpt.com/*\n"
+            "// @match        https://chat.openai.com/*\n"
             "// @run-at       document-start\n"
             "// @grant        GM_xmlhttpRequest\n"
             "// @grant        unsafeWindow\n"
@@ -2042,33 +2451,18 @@ def build_task_tracker_script(studio_origin: str = "http://127.0.0.1:8096", *, f
         )
     )
     body = r"""
-(function initWebAI2PCTaskTracker(ferdiumCfg) {
+(function initDotWeb2PCTaskTracker(ferdiumCfg) {
   'use strict';
   if (typeof window === 'undefined') return;
   var host = String(location.hostname || '');
-  var isGemini = /(?:^|\.)gemini\.google\.com$/i.test(host);
-  var isChatGPT = /(?:^|\.)(?:chatgpt\.com|chat\.openai\.com)$/i.test(host);
-  if (!isGemini && !isChatGPT) return;
+  if (!/^(?:chatgpt\.com|chat\.openai\.com)$/i.test(host)) return;
   var targetWin = (typeof unsafeWindow !== 'undefined' && unsafeWindow) ? unsafeWindow : window;
   if (targetWin.__webai2pcTaskTrackerInstalled) return;
   targetWin.__webai2pcTaskTrackerInstalled = true;
 
   var INGEST_URL = '__STUDIO_ORIGIN__/api/studio/usage/ingest';
-  var SOURCE_TAG = isChatGPT
-    ? ('__SOURCE_TAG__' === 'ferdium_task' ? 'ferdium_chatgpt_dot' : 'chatgpt_dot_web')
-    : '__SOURCE_TAG__';
+  var SOURCE_TAG = '__SOURCE_TAG__';
   var FERDIUM_SERVICE_NAME = (ferdiumCfg && ferdiumCfg.name) ? String(ferdiumCfg.name).trim() : '';
-  var MODEL_LABEL_MAP = [
-    [/argon/i, 'gemini-4-argon'],
-    [/carbon/i, 'gemini-4-carbon'],
-    [/neon/i, 'gemini-4-neon'],
-    [/hydrogen/i, 'gemini-4-hydrogen'],
-    [/3\.1\s*pro/i, 'gemini-3.1-pro-preview'],
-    [/2\.5\s*pro/i, 'gemini-2.5-pro'],
-    [/2\.5\s*flash/i, 'gemini-2.5-flash'],
-    [/thinking|pro|推理|思考/i, 'gemini-4-neon'],
-    [/flash|fast|快速/i, 'gemini-4-hydrogen']
-  ];
   var CHATGPT_MODEL_MAP = [
     [/6\.3[\s-]*astra/i, 'gpt-6.3-astra'],
     [/6\.2[\s-]*astra/i, 'gpt-6.2-astra'],
@@ -2080,10 +2474,14 @@ def build_task_tracker_script(studio_origin: str = "http://127.0.0.1:8096", *, f
     [/6[\s-]*luna|mini/i, 'gpt-6-luna']
   ];
 
-  var detectedModelFromStream = '';
-  var lastKnownSessionId = '';
   var activeTurn = null;
   var settleTimer = null;
+  var pageSession = getSessionId();
+  var visited = new Set([pageSession]);
+  var lastTail = null, hydratingFrom = null;
+  var history = null;
+  var waitForIdle = false;
+  var waitingForPrompt = false;
 
   function estimateTokens(text) {
     if (!text) return 0;
@@ -2097,26 +2495,13 @@ def build_task_tracker_script(studio_origin: str = "http://127.0.0.1:8096", *, f
 
   function getSessionId() {
     var path = String(location.pathname || '');
-    var sid = '';
-    if (isChatGPT) {
-      var cm = path.match(/\/c\/([a-zA-Z0-9_-]+)/);
-      sid = cm ? ('chatgpt-dot:' + cm[1]) : 'chatgpt-dot:new';
-    } else {
-      var m = path.match(/\/app\/([a-zA-Z0-9_-]+)/);
-      sid = m ? ('gemini-web:' + m[1]) : 'gemini-web:new';
-    }
-    if (lastKnownSessionId && lastKnownSessionId !== sid) {
-      detectedModelFromStream = '';
-    }
-    lastKnownSessionId = sid;
-    return sid;
+    var cm = path.match(/\/c\/([a-zA-Z0-9_-]+)/);
+    return cm ? ('chatgpt-dot:' + cm[1]) : 'chatgpt-dot:new';
   }
 
   function detectAccountLabel() {
     try {
-      var sel = isChatGPT
-        ? '[data-testid="profile-button"], button[aria-label*="@"], a[aria-label*="@"]'
-        : 'a[aria-label*="@"], button[aria-label*="@"], [aria-label*="Google"]';
+      var sel = '[data-testid="profile-button"], button[aria-label*="@"], a[aria-label*="@"]';
       var els = document.querySelectorAll(sel);
       for (var i = 0; i < els.length; i++) {
         var lbl = String(els[i].getAttribute('aria-label') || els[i].textContent || '');
@@ -2127,58 +2512,42 @@ def build_task_tracker_script(studio_origin: str = "http://127.0.0.1:8096", *, f
       }
     } catch (_) {}
     if (FERDIUM_SERVICE_NAME) return FERDIUM_SERVICE_NAME;
-    if (isChatGPT) return SOURCE_TAG === 'ferdium_chatgpt_dot' ? 'Ferdium ChatGPT Dot' : 'ChatGPT Dot';
-    return SOURCE_TAG === 'ferdium_task' ? 'Ferdium Gemini' : 'Chrome Gemini';
+    return SOURCE_TAG === 'ferdium_chatgpt_dot' ? 'Ferdium ChatGPT Dot' : 'ChatGPT Dot';
   }
 
   function detectModel() {
-    if (detectedModelFromStream) return detectedModelFromStream;
     try {
-      if (isChatGPT) {
-        var cel = document.querySelector('[data-testid="model-switcher-dropdown-button"], button[aria-label*="Model" i]');
-        var ctxt = cel ? (cel.textContent || '').trim() : '';
-        for (var ci = 0; ci < CHATGPT_MODEL_MAP.length; ci++) {
-          if (CHATGPT_MODEL_MAP[ci][0].test(ctxt)) return CHATGPT_MODEL_MAP[ci][1];
-        }
-        return 'gpt-6.3-astra';
-      }
-      var el = document.querySelector('bard-mode-switcher button, [data-test-id="bard-mode-menu-button"], .logo-pill-label-container');
-      var txt = el ? (el.textContent || '').trim() : '';
-      for (var i = 0; i < MODEL_LABEL_MAP.length; i++) {
-        if (MODEL_LABEL_MAP[i][0].test(txt)) return MODEL_LABEL_MAP[i][1];
+      var cel = document.querySelector('[data-testid="model-switcher-dropdown-button"], button[aria-label*="Model" i]');
+      var ctxt = cel ? (cel.textContent || '').trim() : '';
+      for (var ci = 0; ci < CHATGPT_MODEL_MAP.length; ci++) {
+        if (CHATGPT_MODEL_MAP[ci][0].test(ctxt)) return CHATGPT_MODEL_MAP[ci][1];
       }
     } catch (_) {}
-    return isChatGPT ? 'gpt-6.3-astra' : 'gemini-4-neon';
+    return 'gpt-6.3-astra';
   }
 
   function getUserNodes() {
-    return document.querySelectorAll(isChatGPT ? '[data-message-author-role="user"]' : 'user-query');
+    return document.querySelectorAll('[data-message-author-role="user"]');
   }
 
   function getRespNodes() {
-    return document.querySelectorAll(isChatGPT ? '[data-message-author-role="assistant"]' : 'model-response');
+    return document.querySelectorAll('[data-message-author-role="assistant"]');
   }
 
   function extractMsgEl(respNode) {
     if (!respNode) return null;
-    return isChatGPT
-      ? (respNode.querySelector('.markdown, .prose') || respNode)
-      : (respNode.querySelector('message-content, .markdown') || respNode);
+    return respNode.querySelector('.markdown, .prose') || respNode;
   }
 
   function extractStepsText(respNode) {
     if (!respNode) return '';
-    var el = isChatGPT
-      ? respNode.querySelector('[data-testid*="thought"], [class*="thought"], details')
-      : respNode.querySelector('spark-thinking-steps');
+    var el = respNode.querySelector('[data-testid*="thought"], [class*="thought"], details');
     return el ? (el.textContent || '').trim() : '';
   }
 
   function isGenerating() {
     try {
-      var sel = isChatGPT
-        ? 'button[data-testid="stop-button"], button[aria-label*="Stop" i], button[aria-label*="停止"]'
-        : 'button[aria-label*="Stop" i], button[aria-label*="停止"], .stop-icon, mat-icon[fonticon="stop"]';
+      var sel = 'button[data-testid="stop-button"], button[aria-label*="Stop" i], button[aria-label*="停止"]';
       var els = document.querySelectorAll(sel);
       for (var i = 0; i < els.length; i++) {
         if (els[i].offsetParent !== null) return true;
@@ -2208,60 +2577,109 @@ def build_task_tracker_script(studio_origin: str = "http://127.0.0.1:8096", *, f
     } catch (_) {}
   }
 
-  function inspectProcessSessionChunk(rawText) {
-    if (!rawText) return;
-    try {
-      var matches = rawText.match(/[A-Za-z0-9+/=]{32,}/g);
-      if (!matches) return;
-      for (var i = Math.max(0, matches.length - 8); i < matches.length; i++) {
-        try {
-          var bin = atob(matches[i]);
-          if (bin.indexOf('4 Neon') >= 0) detectedModelFromStream = 'gemini-4-neon';
-          else if (bin.indexOf('4 Argon') >= 0) detectedModelFromStream = 'gemini-4-argon';
-          else if (bin.indexOf('4 Carbon') >= 0) detectedModelFromStream = 'gemini-4-carbon';
-          else if (bin.indexOf('4 Hydrogen') >= 0) detectedModelFromStream = 'gemini-4-hydrogen';
-        } catch (_) {}
-      }
-    } catch (_) {}
+  function messageId(node) {
+    return node && node.getAttribute ? node.getAttribute('data-message-id') || '' : '';
   }
 
-  var XHR = targetWin.XMLHttpRequest;
-  if (XHR && !XHR.prototype.__webai2pcHooked) {
-    var origOpen = XHR.prototype.open;
-    var origSend = XHR.prototype.send;
-    XHR.prototype.open = function (method, url) {
-      this.__webai2pcUrl = String(url || '');
-      return origOpen.apply(this, arguments);
-    };
-    XHR.prototype.send = function () {
-      if (this.__webai2pcUrl && this.__webai2pcUrl.indexOf('processSession') >= 0) {
-        this.addEventListener('readystatechange', function () {
-          if (this.readyState === 3 || this.readyState === 4) {
-            inspectProcessSessionChunk(this.responseText || '');
-          }
-        });
-      }
-      return origSend.apply(this, arguments);
-    };
-    XHR.prototype.__webai2pcHooked = true;
+  function sameMessage(node, original, originalId) {
+    if (!node || !original) return false;
+    return originalId ? messageId(node) === originalId : node === original;
   }
 
-  function finalizeTurn() {
-    if (!activeTurn) return;
+  function messageKey(node) {
+    return messageId(node) || node;
+  }
+
+  function readMessages() {
+    var users = getUserNodes(), replies = getRespNodes();
+    var question = users[users.length - 1], reply = replies[replies.length - 1];
+    return {
+      users: users, replies: replies, question: question, reply: reply,
+      tail: {question: messageKey(question), reply: messageKey(reply)}
+    };
+  }
+
+  function replyFollows(question, reply) {
+    if (!question.compareDocumentPosition) return true;
+    var position = question.compareDocumentPosition(reply);
+    return !(position & 1) && !!(position & 4);
+  }
+
+  function freshPair(view) {
+    return history && view.question && view.reply && !view.reply.__webai2pcFinalized &&
+      !history.questions.has(view.tail.question) && !history.replies.has(view.tail.reply) &&
+      replyFollows(view.question, view.reply);
+  }
+
+  function rememberHistory(view, keepPending) {
+    // A submitted question may precede both the stop button and first reply.
+    // Keep only that unanswered tail out of the settled baseline until generation.
+    var pending = keepPending && history && view.question &&
+      !history.questions.has(view.tail.question) && !freshPair(view);
+    history = {
+      questions: new Set(Array.from(view.users, messageKey)),
+      replies: new Set(Array.from(view.replies, messageKey)),
+      lastReply: view.reply || null
+    };
+    if (pending) history.questions.delete(view.tail.question);
+    waitingForPrompt = false;
+  }
+
+  function samePrompt(turn, view) {
+    var question = view.question;
+    if (!sameMessage(question, turn.question, turn.questionId) ||
+        (question.innerText || '').trim() !== turn.questionText) return false;
+    turn.question = question;
+    return true;
+  }
+
+  function ownsPrompt(turn, view) {
+    // A timer may verify an existing binding, but may never promote a URL.
+    return getSessionId() === turn.sessionId && samePrompt(turn, view);
+  }
+
+  function captureReply(turn, view) {
+    var reply = view.reply;
+    if (!reply || sameMessage(reply, turn.prevLastResp, turn.prevReplyId) ||
+        (history && history.replies.has(messageKey(reply)))) return !turn.reply;
+    if (reply.__webai2pcFinalized) return false;
+    if (turn.reply && !sameMessage(reply, turn.reply, turn.replyId)) return false;
+    if (!replyFollows(turn.question, reply)) return !turn.reply;
+    turn.reply = reply;
+    turn.replyId = messageId(reply);
+    if (turn.firstTokenMs === null) {
+      var el = extractMsgEl(reply);
+      if (el && (el.innerText || '').trim().length >= 8) {
+        turn.firstTokenMs = Math.max(50, Date.now() - turn.startMs);
+      }
+    }
+    return true;
+  }
+
+  function abandonTurn() {
+    activeTurn = null;
+    if (settleTimer !== null) clearTimeout(settleTimer);
+    settleTimer = null;
+  }
+
+  function finalizeTurn(turn) {
+    if (turn !== activeTurn || turn.assigning) return;
+    var view = readMessages();
+    if (!ownsPrompt(turn, view)) {
+      abandonTurn();
+      return;
+    }
     if (isGenerating()) {
       scheduleSettle();
       return;
     }
-    var turn = activeTurn;
-    activeTurn = null;
-    if (settleTimer) {
-      clearTimeout(settleTimer);
-      settleTimer = null;
-    }
-
-    var respNodes = getRespNodes();
-    var lastResp = respNodes.length ? respNodes[respNodes.length - 1] : null;
-    if (!lastResp || lastResp === turn.prevLastResp || lastResp.__webai2pcFinalized) return;
+    abandonTurn();
+    rememberHistory(view);
+    // Read only a reply already bound during observation. A delayed callback
+    // must never adopt the last historical message of a newly opened page.
+    var lastResp = turn.reply;
+    if (!lastResp || view.reply !== lastResp ||
+        !sameMessage(lastResp, turn.reply, turn.replyId) || lastResp.__webai2pcFinalized) return;
     var msgEl = extractMsgEl(lastResp);
     var visibleText = msgEl ? (msgEl.innerText || '').trim() : '';
     var stepsText = extractStepsText(lastResp);
@@ -2278,9 +2696,9 @@ def build_task_tracker_script(studio_origin: str = "http://127.0.0.1:8096", *, f
 
     postIngest({
       request_id: turn.requestId,
-      session_id: getSessionId(),
-      account_label: detectAccountLabel(),
-      model: detectModel(),
+      session_id: turn.sessionId,
+      account_label: turn.accountLabel,
+      model: turn.model,
       source: SOURCE_TAG,
       prompt_tokens: turn.promptTokens,
       visible_output_tokens: visibleTokens,
@@ -2297,19 +2715,32 @@ def build_task_tracker_script(studio_origin: str = "http://127.0.0.1:8096", *, f
   }
 
   function scheduleSettle() {
-    if (settleTimer) clearTimeout(settleTimer);
-    settleTimer = setTimeout(finalizeTurn, 4500);
+    if (settleTimer !== null) clearTimeout(settleTimer);
+    var pending = activeTurn;
+    settleTimer = setTimeout(function () { finalizeTurn(pending); }, 4500);
   }
 
-  function startTurnIfNeeded() {
-    if (activeTurn) return;
-    var qNodes = getUserNodes();
-    var lastQNode = qNodes.length ? qNodes[qNodes.length - 1] : null;
-    var lastQ = lastQNode ? (lastQNode.innerText || '').trim() : '';
+  function startTurnIfNeeded(view) {
+    if (activeTurn || !view.question) return;
+    var lastQNode = view.question, lastReply = view.reply, rNodes = view.replies;
+    if (history && history.questions.has(messageKey(lastQNode))) {
+      // A spinner often leads the actual prompt. It cannot by itself restart
+      // a historical turn. A regeneration also needs a genuinely new reply.
+      if (!waitingForPrompt || !lastReply || history.replies.has(messageKey(lastReply))) {
+        waitingForPrompt = true;
+        return;
+      }
+    }
+    var lastQ = (lastQNode.innerText || '').trim();
     var imgs = lastQNode ? lastQNode.querySelectorAll('img').length : 0;
     var fileChips = lastQNode ? lastQNode.querySelectorAll('file-preview, .file-preview, [data-test-id*="file"], [data-testid*="file"], a[download]').length : 0;
-    var rNodes = getRespNodes();
-    var prevLastResp = rNodes.length ? rNodes[rNodes.length - 1] : null;
+    var prevLastResp = history ? history.lastReply : (lastReply || null);
+    // The initial observer may see a prompt and first reply in a single batch.
+    if (!history && prevLastResp && lastQNode.compareDocumentPosition &&
+        (lastQNode.compareDocumentPosition(prevLastResp) & 4)) {
+      prevLastResp = rNodes[rNodes.length - 2] || null;
+    }
+    waitingForPrompt = false;
     var cryptoApi = targetWin.crypto;
     var nonce = cryptoApi && typeof cryptoApi.randomUUID === 'function' ? cryptoApi.randomUUID() :
       (Date.now().toString(36) + '-' + Math.random().toString(36).slice(2) + '-' + Math.random().toString(36).slice(2));
@@ -2317,34 +2748,110 @@ def build_task_tracker_script(studio_origin: str = "http://127.0.0.1:8096", *, f
       requestId: 'webai2pc-task:' + nonce,
       startMs: Date.now(),
       firstTokenMs: null,
-      prevRespCount: rNodes.length,
+      sessionId: pageSession,
+      assigning: null,
+      stopped: false,
+      question: lastQNode,
+      questionId: messageId(lastQNode),
+      questionText: lastQ,
       prevLastResp: prevLastResp,
+      prevReplyId: messageId(prevLastResp),
+      reply: null,
+      replyId: '',
+      model: detectModel(),
+      accountLabel: detectAccountLabel(),
       promptTokens: estimateTokens(lastQ),
       attachmentTokens: imgs * 258 + fileChips * 1200
     };
   }
 
+  function needsHydration(from, view) {
+    // URL changes can precede a clear, a lagging stop button and the new DOM.
+    // Compare against the outgoing tail, not the (possibly older) idle history.
+    if (from && ((from.question && from.question === view.tail.question) ||
+                 (from.reply && from.reply === view.tail.reply))) return true;
+    // A named page can hydrate its last historical question before the answer.
+    return pageSession !== 'chatgpt-dot:new' &&
+      (!view.question || !view.reply || !replyFollows(view.question, view.reply));
+  }
+
+  function switchPage(from) {
+    abandonTurn();
+    hydratingFrom = from;
+    waitForIdle = waitingForPrompt = false;
+    history = {questions: new Set(), replies: new Set(), lastReply: null};
+  }
+
   var obs = new MutationObserver(function () {
-    if (isGenerating()) {
-      startTurnIfNeeded();
-      if (activeTurn && activeTurn.firstTokenMs === null) {
-        var rNodes = getRespNodes();
-        var lastR = rNodes.length ? rNodes[rNodes.length - 1] : null;
-        if (lastR && lastR !== activeTurn.prevLastResp) {
-          var mEl = extractMsgEl(lastR);
-          if (mEl && (mEl.innerText || '').trim().length >= 8) {
-            activeTurn.firstTokenMs = Math.max(50, Date.now() - activeTurn.startMs);
-          }
-        }
+    var session = getSessionId(), generating = isGenerating();
+    var view = readMessages(), previous = lastTail;
+    lastTail = view.tail;
+    if (pageSession !== session) {
+      // A live spinner and an unchanged prompt are not proof of ID allocation.
+      // Reject revisits and already answered drafts. For an unseen destination
+      // wait for the first fresh reply under the original, still-live prompt.
+      var candidate = pageSession === 'chatgpt-dot:new' && !visited.has(session) &&
+        activeTurn && !activeTurn.stopped && !activeTurn.reply && generating && samePrompt(activeTurn, view);
+      visited.add(session);
+      pageSession = session;
+      if (candidate) {
+        activeTurn.assigning = previous;
+        if (settleTimer !== null) clearTimeout(settleTimer);
+        settleTimer = null;
+      } else {
+        switchPage(previous);
       }
-      scheduleSettle();
-    } else if (activeTurn) {
-      scheduleSettle();
     }
+    if (activeTurn && activeTurn.assigning) {
+      if (generating && samePrompt(activeTurn, view) && captureReply(activeTurn, view)) {
+        if (!activeTurn.reply) return;
+        activeTurn.sessionId = session;
+        activeTurn.assigning = null;
+        scheduleSettle();
+        return;
+      }
+      switchPage(activeTurn.assigning);
+    }
+    if (hydratingFrom) {
+      if (needsHydration(hydratingFrom, view)) return;
+      hydratingFrom = null;
+      // A blank draft has no historical pair; its first prompt may already
+      // have arrived in the same mutation that replaced the outgoing page.
+      if (pageSession !== 'chatgpt-dot:new') {
+        waitForIdle = generating;
+        rememberHistory(view);
+        return;
+      }
+    }
+    if (waitForIdle) {
+      // No observed idle frame is required if a genuinely new pair follows
+      // the target's baseline. A spinner or history update alone is insufficient.
+      waitForIdle = generating && !freshPair(view);
+      if (waitForIdle || !generating) {
+        rememberHistory(view, true);
+        return;
+      }
+    }
+    if (activeTurn && !ownsPrompt(activeTurn, view)) abandonTurn();
+    if (generating) startTurnIfNeeded(view);
+    if (!activeTurn) {
+      if (!generating) rememberHistory(view, true);
+      return;
+    }
+    if (!generating) activeTurn.stopped = true;
+    if (!captureReply(activeTurn, view)) {
+      abandonTurn();
+      rememberHistory(view);
+      return;
+    }
+    scheduleSettle();
   });
 
   function boot() {
     if (!document.body) return;
+    var view = readMessages();
+    lastTail = view.tail;
+    if (!isGenerating()) rememberHistory(view);
     obs.observe(document.body, { childList: true, subtree: true, characterData: true });
   }
   if (document.readyState === 'loading') {
@@ -2355,7 +2862,7 @@ def build_task_tracker_script(studio_origin: str = "http://127.0.0.1:8096", *, f
 })(__FERDIUM_CFG__);
 """
     rendered = body.replace("__STUDIO_ORIGIN__", origin).replace(
-        "__SOURCE_TAG__", "ferdium_task" if for_ferdium else "gemini_task"
+        "__SOURCE_TAG__", "ferdium_chatgpt_dot" if for_ferdium else "chatgpt_dot_web"
     )
     if for_ferdium:
         return (

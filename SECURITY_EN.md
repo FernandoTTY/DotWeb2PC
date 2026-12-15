@@ -2,7 +2,7 @@
 
 > [简体中文](SECURITY.md) · **English** · [Home (README_EN.md)](README_EN.md)
 
-This document describes the authentication architecture, cross-endpoint audience isolation, local state and credential storage boundaries, pre-edit snapshot recovery, on-demand privilege downgrade, and container sandbox isolation in Cosmos MCP `v1.2.2`.
+This document describes the authentication architecture, cross-endpoint audience isolation, local state and credential storage boundaries (including multi-account pool Browser Mode vs. API Mode credential protection), pre-edit snapshot recovery, on-demand privilege downgrade, and container sandbox isolation in **DotWeb2PC** (evolved from WebAI2PC / Cosmos MCP `v1.2.2` for ChatGPT Dot + Claude Code / Codex subagents).
 
 ## 1. OAuth 2.1 Authentication & RFC 8707 Cross-Endpoint Audience Isolation
 
@@ -28,6 +28,10 @@ This document describes the authentication architecture, cross-endpoint audience
 ### 1. State Directory & Credential Protection
 - Default state root: `%LOCALAPPDATA%\CosmosMCP` on Windows and `~/.cosmos-mcp` on macOS and Linux (first-time unconfigured startup defaults the workspace to `~/CosmosWorkspace` rather than the extracted application directory).
 - `WorkspaceGuard` blocks reading or modifying `<state_dir>/secrets`, `<state_dir>/state`, and core protected OS directories across all security tiers (including `L4`), and prevents escaping workspace roots via symlinks or directory junctions.
+- **ChatGPT Dot Multi-Account Pool Credential Protection**:
+  - **Browser Mode**: Retains an isolated browser profile directory per slot (the browser itself retains session state/cookies, **never plaintext account passwords**; external/custom browser profiles if imported and Safari-managed profiles remain under the user's local browser directory, and deleting a slot does not sign out external browser sessions).
+  - **API Mode (Studio Pool)**: Encrypts and stores the Access Token and optional session Cookies locally via `core/crypto_box.py` (`AES-256-GCM` v2 when `cryptography` is installed, falling back to stdlib Encrypt-then-MAC when unavailable, backed by Windows DPAPI / macOS Keychain / POSIX `0600` local root key), alongside non-secret slot metadata (`id`, label, room/dot IDs, expiry, etc.) in local JSON (`dot_account_pool.json`; Studio requests mode `0600` on POSIX, while Windows access depends on file and directory ACLs). Supports hidden-browser automatic renewal, **per-slot deletion** in Studio (reporting an error and retaining the slot if credential deletion fails), and state-directory removal via `cosmos-mcp uninstall --purge`.
+  - **Standalone `dotctl` CLI Opt-In Plaintext Exception**: When Studio is unreachable, `dotctl pool import` does not silently fall back to plaintext storage; it writes an unencrypted JSON file (`api-auth.json`) only when the user explicitly opts in via `--allow-plaintext-local` (or `DOTBOT_ALLOW_PLAINTEXT_LOCAL=1`), at the path controlled by `DOTBOT_API_AUTH_FILE`, `DOTBOT_DATA_DIR`, or the default standalone local directory (e.g., `~/.local/share/dotbot/`). If stored outside Studio `<state_dir>`, this file is not automatically cleared by Studio per-slot deletion or `cosmos-mcp uninstall --purge` and must be removed manually. On POSIX, the CLI requests mode `0600`. On Windows, check the file and parent directory ACLs to see who can read it.
 
 ### 2. Automatic Pre-Edit Snapshots & Recoverable Trash
 - **Pre-edit snapshots**: Before `edit_file` or `write_file` modifies or overwrites an existing file, the original file is automatically backed up to the snapshot store and validated in a temporary file for syntax checks before atomic replacement; edits can be reverted via `manage_files(action="undo")` or one click in the console.

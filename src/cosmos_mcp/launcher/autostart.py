@@ -780,14 +780,18 @@ def disable_autostart(
             primary_state_exists=primary_state_exists,
         ):
             return {"ok": True, "platform": "linux", "unit_name": unit, "unit_path": str(unit_path), "removed": False}
-    if run_ctl and shutil.which("systemctl"):
+    # Only touch the live user manager when this home actually has our unit file:
+    # `systemctl --user` always talks to the real session manager, so calling
+    # `disable` for a home_dir without the unit (e.g. a sandboxed uninstall) would
+    # remove the real installation's autostart link.
+    if existed and run_ctl and shutil.which("systemctl"):
         try:
             subprocess.run(["systemctl", "--user", "disable", unit], stdin=subprocess.DEVNULL, capture_output=True, timeout=8.0)
         except Exception:
             pass
     if existed:
         _trash_file_quiet(unit_path, state_root, "disable_autostart_unit")
-    if run_ctl and shutil.which("systemctl"):
+    if existed and run_ctl and shutil.which("systemctl"):
         try:
             subprocess.run(["systemctl", "--user", "daemon-reload"], stdin=subprocess.DEVNULL, capture_output=True, timeout=8.0)
         except Exception:

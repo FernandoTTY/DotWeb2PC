@@ -1147,11 +1147,11 @@ def test_v121_dir2_card1_bidirectional_switch_and_poll_srvus_sync(tmp_path: Path
             st0 = client.get("/api/studio/state").json()
             assert st0["ok"] is True
             csrf = st0["csrf_token"]
-            assert st0["connection"]["connector_name"] == "Cosmos"
+            assert st0["connection"]["connector_name"] == "DotWeb2PC"
             assert st0["connection"]["tunnel_mode"] == "public_gateway"
             assert st0["srvus_fixed_active"] is False
             assert "skill_markdown" in st0["tools_center"]
-            assert "WebAI2PC" in st0["tools_center"]["skill_markdown"]
+            assert "@DotWeb2PC" in st0["tools_center"]["skill_markdown"]
             assert chr(64) in st0["tools_center"]["skill_markdown"]
 
             poll0 = client.get("/api/studio/poll").json()
@@ -1623,14 +1623,17 @@ def test_s4_tutorials_page_and_swappable_brand_style_assets(tmp_path: Path) -> N
         assert "/static/themes.css" in root_res.text
         assert "/static/brand-packs.js" in root_res.text
         assert 'href="/tutorials"' in root_res.text
-        assert "data-appearance-switcher" in root_res.text
+        assert 'id="theme-toggle-btn"' in root_res.text
         assert 'data-brand-slot="header-mark"' in root_res.text
 
         tut_res = client.get("/tutorials")
         assert tut_res.status_code == 200
-        assert "WebAI2PC · 交互式使用教程" in tut_res.text
-        for mod_id in ("mod-gemini", "mod-chatgpt", "mod-channels", "mod-templates", "mod-safety", "mod-troubleshoot"):
-            assert mod_id in tut_res.text
+        assert "<title>DotWeb2PC · ChatGPT Dot Work 实战指南</title>" in tut_res.text
+        assert "data-appearance-switcher" in tut_res.text
+        for step in ("setup", "local-agent", "chatgpt", "verify", "pool", "agent"):
+            assert tut_res.text.count(f'href="#mod-{step}"') == 1
+            assert tut_res.text.count(f'<article class="card tut-module" id="mod-{step}"') == 1
+            assert f'id="step-{step}"' in tut_res.text
 
         for asset, expected_ct in (
             ("themes.css", "text/css"),

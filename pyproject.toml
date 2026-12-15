@@ -143,6 +143,7 @@ packages = [
 "cosmos_mcp.host_skills" = "host_skills"
 
 [tool.setuptools.package-data]
+"cosmos_mcp" = ["bundled/dot_agent/ASTRA-GUIDE.md", "bundled/dot_agent/ASTRA-GUIDE-CLAUDE.md", "bundled/dot_agent/ASTRA-GUIDE-CODEX.md", "bundled/dot_agent/onmac", "bundled/dot_agent/onwin", "bundled/dot_agent/dotctl.py", "bundled/dot_agent/RELAY-CLAUDE.md", "bundled/dot_agent/RELAY-CODEX.md", "bundled/dot_agent/SKILL-CLAUDE.md", "bundled/dot_agent/SKILL-CODEX.md", "bundled/dot_agent/BROWSER-ADAPTERS.md"]
 "cosmos_mcp.protocol" = ["templates/*.html"]
 "cosmos_mcp.studio" = ["static/*", "static/brand/*.svg", "static/showcase/*.png"]
 "cosmos_mcp.host_skills" = ["SKILL.md", "*.md", "webai2pc-setup-tutorial/*.md"]

@@ -11,6 +11,7 @@ import json
 import logging
 import re
 import threading
+from types import SimpleNamespace
 from typing import Any, Callable, Dict, Iterable, List, Optional, Protocol, Tuple
 from urllib.parse import quote, urlsplit
 
@@ -58,55 +59,199 @@ GEMINI_TASK_MODE_HOWTO: str = (
     "<workspace_dir>/artifacts/<name>.<ext>; Step 2: In the next turn, open <workspace_dir>/artifacts/<name>.<ext> "
     "with your local file viewer to natively inspect audio prosody/clipping, video frames+audio, or full PDF page screenshots."
 )
-_GEMINI_HOWTO_INLINE_RE = re.compile(
-    r"\s*Step 1:\s*Decode the Base64 from the spilled tool_output_artifacts[^\r\n]*"
-    r"|\s*\[Gemini 两步沙盒直听/直看说明\][^\r\n]*"
+_LEGACY_HOWTO_FIELDS = ("task_mode_howto", "gemini_sandbox_howto")
+_LEGACY_HOWTO_LINE = re.compile(
+    r"(?<![^\r\n])[ \t]*(?:Step 1:[ \t]*Decode the Base64 from the spilled tool_output_artifacts\b"
+    r"|\[Gemini 两步沙盒直听/直看说明\])[^\r\n]*(?:\r\n|\n|\r|\Z)"
 )
+_JSON_SPACE = re.compile(r"[ \t\r\n]*")
 
 
-def _strip_gemini_howto_from_blocks(blocks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Strip Gemini-only `task_mode_howto` / `gemini_sandbox_howto` metadata and inline text from `blocks[0]`."""
-    if not blocks or not isinstance(blocks[0], dict) or blocks[0].get("type") != "text":
-        return blocks
-    raw_txt = blocks[0].get("text")
-    if not isinstance(raw_txt, str) or not raw_txt:
-        return blocks
-    out = list(blocks)
-    st = raw_txt.strip()
-    if st.startswith("{") and st.endswith("}"):
-        try:
-            doc = json.loads(st)
-            if isinstance(doc, dict):
-                popped_howtos: List[str] = []
-                changed_doc = False
-                for key in ("task_mode_howto", "gemini_sandbox_howto"):
-                    if key in doc:
-                        val = doc.pop(key)
-                        changed_doc = True
-                        if isinstance(val, str) and val.strip():
-                            popped_howtos.append(val.strip())
-                for dk, dv in list(doc.items()):
-                    if isinstance(dv, str) and dv:
-                        cleaned_v = dv
-                        for h_str in popped_howtos:
-                            if h_str in cleaned_v:
-                                cleaned_v = cleaned_v.replace(h_str, "").rstrip()
-                        cleaned_v = _GEMINI_HOWTO_INLINE_RE.sub("", cleaned_v).rstrip()
-                        if cleaned_v != dv:
-                            doc[dk] = cleaned_v
-                            changed_doc = True
-                if changed_doc:
-                    out[0] = {**out[0], "text": json.dumps(doc, ensure_ascii=False)}
-                return out
-        except Exception:
-            pass
-    cleaned_plain = _GEMINI_HOWTO_INLINE_RE.sub("", raw_txt).strip()
-    if cleaned_plain != raw_txt:
-        if cleaned_plain:
-            out[0] = {**out[0], "text": cleaned_plain}
+def _clean_host_object(raw: str, start: int, omission: Dict[str, Any]) -> Optional[str]:
+    """Splice only host metadata; never serialize the source object's values."""
+    decoder = json.JSONDecoder(parse_int=str, parse_float=str)
+    doc, end = decoder.raw_decode(raw, start)
+    # Include '}' so an inline marker cannot be mistaken for a standalone line.
+    tail = _LEGACY_HOWTO_LINE.sub("", raw[end - 1:])
+    if tail[1:].strip(" \t\r\n\u2028\u2029"):
+        return None  # Not a standalone metadata object followed by optional notices.
+    replaced = _LEGACY_HOWTO_FIELDS + tuple(omission)
+    extra = json.dumps(omission)[1:-1] if omission else ""
+    if not any(key in doc for key in replaced):
+        return raw[:end - 1] + ("," if doc and extra else "") + extra + tail
+
+    # The object is valid. Walk just its top level with the JSON decoder, not a
+    # regex: nested copies, escape spelling, spacing and numeric precision matter.
+    kept = []
+    pos = start + 1
+    while pos < end - 1:
+        key, after_key = decoder.raw_decode(raw, _JSON_SPACE.match(raw, pos).end())
+        colon = _JSON_SPACE.match(raw, after_key).end()
+        _, after_value = decoder.raw_decode(raw, _JSON_SPACE.match(raw, colon + 1).end())
+        sep = _JSON_SPACE.match(raw, after_value).end()
+        if key not in replaced:
+            kept.append(raw[pos:sep])
+        pos = sep + 1
+    if extra:
+        kept.append(extra)
+    return raw[:start + 1] + ",".join(kept) + tail
+
+
+def _adapt_chatgpt_first_text(blocks: List[Any], omitted_count: int = 0) -> List[Any]:
+    """Clean legacy notices and record omitted media identically for Lite and SDK."""
+    omission = (
+        {"binary_resource_omitted_for_host": True, "omitted_binary_blocks": omitted_count}
+        if omitted_count > 0 else {}
+    )
+    first = blocks[0] if blocks and isinstance(blocks[0], dict) else {}
+    raw = first.get("text") if first.get("type") == "text" else None
+    if isinstance(raw, str) and raw:
+        start = _JSON_SPACE.match(raw).end()
+        if raw.startswith("{", start):
+            try:
+                cleaned = _clean_host_object(raw, start, omission)
+            except (ValueError, RecursionError):
+                cleaned = None
+            if cleaned is not None:
+                return blocks if cleaned == raw else [{**first, "text": cleaned}, *blocks[1:]]
         else:
-            out = out[1:]
-    return out
+            cleaned = _LEGACY_HOWTO_LINE.sub("", raw)
+            if cleaned != raw:
+                blocks = [{**first, "text": cleaned}, *blocks[1:]] if cleaned else blocks[1:]
+    if not omission:
+        return blocks
+    # No standalone object: keep opaque text intact in its own block.
+    notice = {"type": "text", "text": json.dumps({"ok": True, **omission})}
+    return [*blocks, notice] if raw is not None else [notice, *blocks]
+
+
+def build_mindboard_instructions(
+    dispatcher: Any,
+    policy: Optional[Any] = None,
+    *,
+    scopes: Optional[Iterable[str]] = None,
+    readonly_only: bool = False,
+) -> str:
+    """Build `< 450`-char Mindboard slow-thinking & blackboard instructions clause per `instructions_mode`."""
+    from cosmos_mcp.protocol.ergonomics import (
+        is_mindboard_configured_or_available,
+        resolve_effective_mindboard_policy,
+    )
+
+    pol = policy or dispatcher.policy
+    if not is_mindboard_configured_or_available(pol):
+        return ""
+    mb_pol = resolve_effective_mindboard_policy(pol)
+    mb_mode = str(mb_pol.get("mode") or "solo").strip().lower()
+    instr_mode = str(mb_pol.get("instructions_mode") or "on_demand").strip().lower()
+    if mb_mode == "off" or instr_mode == "off":
+        return ""
+
+    active_specs = dispatcher.active_tool_specs(scopes=scopes, readonly_only=readonly_only)
+    by_name = {sp.base_name: sp for sp in active_specs}
+    if "think" not in by_name and "blackboard" not in by_name:
+        return ""
+
+    eff_p = dispatcher.prefix
+    p = f"{eff_p}_" if eff_p else ""
+    if instr_mode == "on_demand":
+        mb_names = ", ".join(f"{p}{n}" for n in ("think", "blackboard") if n in by_name)
+        clause = f"mindboard via {mb_names}"
+    elif "think" in by_name and "blackboard" in by_name:
+        bb_acts = (
+            "inspect_board|inspect_session"
+            if (readonly_only and not bool(mb_pol.get("readonly_allow_post", True)))
+            else "inspect_board|inspect_session|post_board"
+        )
+        clause = (
+            f"slow-thinking & blackboard via {p}think (bind scope, separate verified facts vs open_questions, "
+            f"update slots in-place; session_id='new' mints short ID) and {p}blackboard "
+            f"(action='{bb_acts}'; pass session_id on tools to auto-receive replies)"
+        )
+    else:
+        clause = (
+            f"slow-thinking & working memory via {p}think (bind scope, separate verified facts vs open_questions, "
+            f"update slots in-place; session_id='new' mints short ID)"
+        )
+    return clause[:440]
+
+
+def _readonly_scopes(scopes: Optional[Iterable[str]]) -> bool:
+    # The presence of a mixed read/write tool is not itself a write grant.
+    return scopes is not None and not {"workspace", "mcp:tools", "server:admin"}.intersection(scopes)
+
+
+def build_server_instructions_with_mindboard(
+    dispatcher: Any,
+    policy: Optional[Any] = None,
+    *,
+    scopes: Optional[Iterable[str]] = None,
+    readonly_only: bool = False,
+) -> str:
+    """Compose scope-aware instructions without making the optional Dot kit a handshake dependency."""
+    # Lazy imports keep the lite shell usable with a duck-typed dispatcher,
+    # even in a minimal installation without the MCP SDK.
+    if scopes is not None:
+        scopes = tuple(str(value).strip() for value in scopes)
+    readonly_only = readonly_only or _readonly_scopes(scopes)
+    fallback = "DotWeb2PC (ChatGPT Dot)" + (" (readonly-endpoint)" if readonly_only else "")
+    try:
+        from cosmos_mcp.protocol.skill_renderer import build_server_instructions
+
+        pol = policy or dispatcher.policy
+        # bg_command can be listed for status queries without the right to
+        # start jobs. Render the request's executable subset, not that mixed
+        # read-only projection. Never change the live dispatcher or tools/list.
+        can_exec = not readonly_only and getattr(pol, "allow_exec", False) and (
+            scopes is None or bool({"mcp:tools", "server:admin"}.intersection(scopes))
+        )
+        specs = [
+            sp for sp in dispatcher.active_tool_specs(scopes=scopes, readonly_only=readonly_only)
+            if sp.base_name != "bg_command" or (can_exec and "start" in sp.action_enum)
+        ]
+        view = SimpleNamespace(prefix=dispatcher.prefix, active_tool_specs=lambda **_: specs)
+        base_instr = build_server_instructions(view, pol, scopes=scopes, readonly_only=readonly_only)
+    except Exception:
+        return fallback
+    base_instr = base_instr.replace("WebAI2PC (Cosmos MCP)", "DotWeb2PC (ChatGPT Dot)", 1)
+    if getattr(pol, "prompt_profile", "standard") == "minimal":
+        return base_instr
+    try:
+        mb_clause = build_mindboard_instructions(view, pol, scopes=scopes, readonly_only=readonly_only)
+    except Exception:
+        return base_instr
+    if mb_clause:
+        if " Rules: " in base_instr:
+            existing_nums = [int(m.group(1)) for m in re.finditer(r"(?:^|\s)(\d+)\)\s", base_instr)]
+            next_idx = (max(existing_nums) + 1) if existing_nums else 1
+            base_instr += f" {next_idx}) {mb_clause}."
+        else:
+            base_instr += f" Rules: 1) {mb_clause}."
+
+    if readonly_only or not getattr(pol, "allow_edit", False):
+        return base_instr
+    try:
+        from cosmos_mcp.core.dot_agent_plugin import get_effective_agent_instructions
+
+        guide = get_effective_agent_instructions(pol.state_root).strip()
+        if guide:
+            names = {sp.base_name for sp in specs}
+            if not names.intersection({"edit_file", "write_file", "manage_files"}):
+                return base_instr
+            # Don't suggest a disabled peripheral, command bridge or the wrong device prefix.
+            parts = [
+                line.replace("pc_browser_use", dispatcher.prefixed_name("browser_use")) if "pc_browser_use" in line else line
+                for line in guide.splitlines()
+                if ("pc_browser_use" not in line or "browser_use" in names)
+                and ("pc_bg_command" not in line or "bg_command" in names)
+                and ("onmac " not in line or ("run_command" in names and can_exec))
+            ]
+            if parts:
+                return base_instr + "\n" + "\n".join(parts)
+    except Exception:
+        # A missing kit, bad configuration or transient read failure cannot block initialize.
+        pass
+    return base_instr
 
 
 def _is_google_ua(user_agent: str) -> bool:
@@ -114,9 +259,17 @@ def _is_google_ua(user_agent: str) -> bool:
     return ua == "google" or ua.startswith("google/") or "google-mcp" in ua or "google" in ua
 
 
-def _is_chatgpt_ua(user_agent: str) -> bool:
+def is_openai_chatgpt_user_agent(user_agent: str = "", client_platform: str = "") -> bool:
+    """Shared SDK-free host hint for wire formatting and usage, never authorization."""
     ua = (user_agent or "").strip().lower()
-    return "openai-mcp" in ua or ua.startswith("openai") or "chatgpt" in ua
+    plat = (client_platform or "").strip().lower()
+    return (
+        "openai-mcp" in ua or ua.startswith("openai") or "chatgpt" in ua or "dotweb2pc" in ua
+        or "chatgpt" in plat or "openai" in plat or "dotweb2pc" in plat
+    )
+
+
+_is_chatgpt_ua = is_openai_chatgpt_user_agent
 
 
 def _decoded_b64_len(b64_str: str) -> int:
@@ -232,7 +385,10 @@ def _format_mcp_content_blocks(
 
     if not isinstance(raw_payload, (list, tuple)):
         text_out = raw_payload if isinstance(raw_payload, str) else json.dumps(raw_payload, ensure_ascii=False)
-        return [{"type": "text", "text": text_out}]
+        result = [{"type": "text", "text": text_out}]
+        if is_chatgpt:
+            return _adapt_chatgpt_first_text(result) or [{"type": "text", "text": ""}]
+        return result
 
     norm_blocks = [_normalize_single_content_dict(it) for it in raw_payload]
     if not norm_blocks:
@@ -330,45 +486,7 @@ def _format_mcp_content_blocks(
                     omitted_cnt += 1
                     continue
             out_c.append(blk)
-        if omitted_cnt > 0:
-            out_c = _strip_gemini_howto_from_blocks(out_c)
-            if out_c and out_c[0].get("type") == "text":
-                try:
-                    mc0 = json.loads(str(out_c[0].get("text") or ""))
-                except Exception:
-                    mc0 = None
-                if isinstance(mc0, dict):
-                    mc_upd = {
-                        k: v
-                        for k, v in mc0.items()
-                        if k not in ("task_mode_howto", "gemini_sandbox_howto")
-                    }
-                    mc_upd["binary_resource_omitted_for_host"] = True
-                    mc_upd["omitted_binary_blocks"] = omitted_cnt
-                    out_c[0] = {"type": "text", "text": json.dumps(mc_upd, ensure_ascii=False)}
-                else:
-                    out_c.insert(
-                        0,
-                        {
-                            "type": "text",
-                            "text": json.dumps(
-                                {"ok": True, "binary_resource_omitted_for_host": True, "omitted_binary_blocks": omitted_cnt},
-                                ensure_ascii=False,
-                            ),
-                        },
-                    )
-            else:
-                out_c.insert(
-                    0,
-                    {
-                        "type": "text",
-                        "text": json.dumps(
-                            {"ok": True, "binary_resource_omitted_for_host": True, "omitted_binary_blocks": omitted_cnt},
-                            ensure_ascii=False,
-                        ),
-                    },
-                )
-        return out_c if out_c else [{"type": "text", "text": ""}]
+        return _adapt_chatgpt_first_text(out_c, omitted_cnt) or [{"type": "text", "text": ""}]
 
     return norm_blocks
 
@@ -384,7 +502,7 @@ class JsonRpcLiteServer:
         port: int = 8096,
         auth_secret: str = "",
         bearer_token: str = "",
-        server_name: str = "cosmos_jsonrpc_lite",
+        server_name: str = "DotWeb2PC",
         server_version: str = "1.2.2",
         readonly_only: bool = False,
         max_body_bytes: int = 4 * 1024 * 1024,
@@ -452,9 +570,17 @@ class JsonRpcLiteServer:
                 "serverInfo": {"name": self.server_name, "version": self.server_version},
             }
             if self.instructions_fn is not None:
-                instr = self.instructions_fn(eff_ro)
-                if instr:
-                    res_body["instructions"] = instr
+                instr_ro = eff_ro or _readonly_scopes(scopes)
+                try:
+                    instr = self.instructions_fn(instr_ro)
+                except Exception:
+                    instr = "DotWeb2PC (ChatGPT Dot)" + (" (readonly-endpoint)" if instr_ro else "")
+            else:
+                instr = build_server_instructions_with_mindboard(
+                    self.dispatcher, scopes=scopes, readonly_only=eff_ro
+                )
+            if instr:
+                res_body["instructions"] = instr
             return 200, {"jsonrpc": "2.0", "id": rpc_id, "result": res_body}
 
         if rpc_method == "ping":
@@ -494,7 +620,10 @@ class JsonRpcLiteServer:
                     scopes=scopes,
                     readonly_only=eff_ro,
                     session_hint=session_hint,
-                    client_platform="Google Gemini" if is_google else "JSON-RPC Client",
+                    client_platform=(
+                        "Google Gemini" if is_google else
+                        "OpenAI ChatGPT" if _is_chatgpt_ua(user_agent) else "JSON-RPC Client"
+                    ),
                 )
                 blocks = _format_mcp_content_blocks(
                     out_payload,

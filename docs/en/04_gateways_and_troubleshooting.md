@@ -83,6 +83,21 @@ cosmos-mcp start --mode vps --vps-ssh ubuntu@203.0.113.10 --vps-remote-port 1809
 cosmos-mcp start --mode custom --public-url https://mcp.example.com
 ```
 
+#### --mode vps: release stale remote listeners after a disconnect
+
+This is for OpenSSH reverse forwarding, not the 443 WSS hub. The VPS administrator should keep a working admin session open and back up `/etc/ssh/sshd_config`. Merge the two options into the first effective `Match User` block for the **actual tunnel user**, or add the following block at the end of the file if none exists. Replace `dotmcp` with that user. Preserve `PermitListen` and no-shell restrictions. The tunnel account does not run admin commands.
+
+```sshconfig
+Match User dotmcp
+    ClientAliveInterval 15
+    ClientAliveCountMax 3
+```
+
+Check syntax with `sudo sshd -t` and verify both effective options with `sudo sshd -T -C user=dotmcp,host=client.example.com,addr=192.0.2.1` (substitute the actual match conditions). Once confirmed, run `sudo sshd -t && sudo systemctl reload ssh` as administrator (the service may be named `sshd`). Verify a new login and tunnel before closing the admin session. The `cosmos-mcp vps-caddy-snippet --domain mcp.example.com` output also includes this example as comments; remove the leading `#` before copying the SSH block to sshd configuration.
+
+- Only new sessions pick up the settings. Expect roughly 45 seconds to release the listener after a silent disconnect, not a hard deadline. Reloading does not clear an existing stale session. If `remote port forwarding failed for listen port` persists, have the administrator check the listener, other instances and forwarding policy before taking action. Do not kill unrelated processes.
+- The client defaults to `ServerAliveInterval=10`, `ServerAliveCountMax=2` and `ExitOnForwardFailure=yes`. Set `COSMOS_VPS_SERVER_ALIVE_INTERVAL` (5–120 seconds) or `COSMOS_VPS_SERVER_ALIVE_COUNT_MAX` (1–10) in the supervisor environment to override; invalid values use defaults. Remote forwarding failures wait 15–18, then 30–36 seconds, with jittered exponential backoff capped at 300 seconds (60 seconds for ordinary disconnects). After three consecutive forwarding failures, check the Studio gateway error or the supervisor log for guidance.
+
 ### 3. Multi-Device Networking: Independent `tool_prefix` vs `target="auto"` Routing
 
 When managing multiple PCs and servers at once, choose one of the two architectures below:

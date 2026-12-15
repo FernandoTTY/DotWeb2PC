@@ -4,10 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="studio-csrf" content="__STUDIO_CSRF__">
-  <title>WebAI2PC · 本地控制台</title>
+  <title>DotWeb2PC</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="stylesheet" href="/static/studio.css">
   <link rel="stylesheet" href="/static/themes.css">
+  <link rel="stylesheet" href="/static/liquid-glass.css">
 </head>
 <body>
   <!-- Single-Row Compact Sticky Header (48px, Zero 5-Tab Sprawl) -->
@@ -16,145 +17,10 @@
       <div class="top-bar-row">
         <div class="brand-block">
           <div class="brand-logo brand-logo-v2" id="header-brand-logo" data-brand-slot="header-mark" data-brand-locked="v2" aria-hidden="true">
-<svg class="brand-v2-img brand-v2-light" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 580 272" width="580" height="272" fill="none">
-  <defs>
-    <linearGradient id="gem-v2-l-mark" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#3B82F6"/>
-      <stop offset="100%" stop-color="#1D4ED8"/>
-    </linearGradient>
-    <!-- Head mask: unified 4.5u clearance around front orbit (9.5 + 2*4.5 = 18.5) and OpenAI blossom -->
-    <mask id="head-v2-l-mark">
-      <rect x="0" y="0" width="580" height="272" fill="white"/>
-      <g transform="translate(140 136) rotate(-42)">
-        <path d="M 134,0 A 134,47 0 0,1 -134,0" stroke="black" stroke-width="19.5" stroke-linecap="round" fill="none"/>
-      </g>
-      <circle cx="105" cy="224" r="28.5" fill="black"/>
-    </mask>
-    <!-- Orbit mask: unified 4.5u clearance around Gemini sparkle and OpenAI blossom -->
-    <mask id="orbit-v2-l-mark">
-      <rect x="0" y="0" width="580" height="272" fill="white"/>
-      <g transform="translate(169 17) scale(2.06)">
-        <path d="M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81" fill="black"/>
-      </g>
-      <circle cx="105" cy="224" r="28.5" fill="black"/>
-    </mask>
-  </defs>
-
-  <!-- 1. Back half of orbital ring (W=9.5) -->
-  <g mask="url(#orbit-v2-l-mark)" opacity="0.48">
-    <g transform="translate(140 136) rotate(-42)">
-      <path d="M -134,0 A 134,47 0 0,1 134,0" stroke="#111827" stroke-width="9.5" stroke-linecap="round" fill="none"/>
-    </g>
-  </g>
-
-  <!-- 2. Left AI Agent Head -->
-  <g mask="url(#head-v2-l-mark)">
-    <rect x="66" y="70" width="148" height="132" rx="36" fill="#111827"/>
-    <ellipse cx="114" cy="136" rx="9.5" ry="11.5" fill="#FFFFFF"/>
-    <ellipse cx="166" cy="136" rx="9.5" ry="11.5" fill="#FFFFFF"/>
-  </g>
-
-  <!-- 3. Front half of orbital ring (W=9.5) -->
-  <g mask="url(#orbit-v2-l-mark)">
-    <g transform="translate(140 136) rotate(-42)">
-      <path d="M 134,0 A 134,47 0 0,1 -134,0" stroke="#111827" stroke-width="9.5" stroke-linecap="round" fill="none"/>
-    </g>
-  </g>
-
-  <!-- 4. Official Gemini Sparkle -->
-  <g transform="translate(173 21) scale(1.72)">
-    <path d="M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81" fill="url(#gem-v2-l-mark)"/>
-  </g>
-
-  <!-- 5. Official OpenAI Blossom -->
-  <g transform="translate(81 200) scale(2.0)">
-    <path d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z" fill="#00A870"/>
-  </g>
-
-  <!-- 6. Center Arrow (Unified W=9.5) -->
-  <g stroke="#111827" stroke-width="9.5" stroke-linecap="round" stroke-linejoin="round">
-    <line x1="258" y1="136" x2="322" y2="136"/>
-    <polyline points="300,113 324,136 300,159" fill="none"/>
-  </g>
-
-  <!-- 7. Right Local PC Terminal (Unified W=9.5 on > and _ pill) -->
-  <g>
-    <rect x="364" y="70" width="180" height="132" rx="24" fill="#111827"/>
-    <polyline points="399,110 425,136 399,162" fill="none" stroke="#FFFFFF" stroke-width="9.5" stroke-linecap="round" stroke-linejoin="round"/>
-    <rect x="438" y="153" width="44" height="9.5" rx="4.75" fill="#00A870"/>
-  </g>
-</svg>
-<svg class="brand-v2-img brand-v2-dark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 580 272" width="580" height="272" fill="none">
-  <defs>
-    <linearGradient id="gem-v2-d-mark" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#60C5FF"/>
-      <stop offset="100%" stop-color="#38BDF8"/>
-    </linearGradient>
-    <!-- Head mask: unified 4.5u clearance around front orbit (9.5 + 2*4.5 = 18.5) and OpenAI blossom -->
-    <mask id="head-v2-d-mark">
-      <rect x="0" y="0" width="580" height="272" fill="white"/>
-      <g transform="translate(140 136) rotate(-42)">
-        <path d="M 134,0 A 134,47 0 0,1 -134,0" stroke="black" stroke-width="19.5" stroke-linecap="round" fill="none"/>
-      </g>
-      <circle cx="105" cy="224" r="28.5" fill="black"/>
-    </mask>
-    <!-- Orbit mask: unified 4.5u clearance around Gemini sparkle and OpenAI blossom -->
-    <mask id="orbit-v2-d-mark">
-      <rect x="0" y="0" width="580" height="272" fill="white"/>
-      <g transform="translate(169 17) scale(2.06)">
-        <path d="M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81" fill="black"/>
-      </g>
-      <circle cx="105" cy="224" r="28.5" fill="black"/>
-    </mask>
-  </defs>
-
-  <!-- 1. Back half of orbital ring (W=9.5) -->
-  <g mask="url(#orbit-v2-d-mark)" opacity="0.48">
-    <g transform="translate(140 136) rotate(-42)">
-      <path d="M -134,0 A 134,47 0 0,1 134,0" stroke="#F2F6FA" stroke-width="9.5" stroke-linecap="round" fill="none"/>
-    </g>
-  </g>
-
-  <!-- 2. Left AI Agent Head -->
-  <g mask="url(#head-v2-d-mark)">
-    <rect x="66" y="70" width="148" height="132" rx="36" fill="#F2F6FA"/>
-    <ellipse cx="114" cy="136" rx="9.5" ry="11.5" fill="#080D14"/>
-    <ellipse cx="166" cy="136" rx="9.5" ry="11.5" fill="#080D14"/>
-  </g>
-
-  <!-- 3. Front half of orbital ring (W=9.5) -->
-  <g mask="url(#orbit-v2-d-mark)">
-    <g transform="translate(140 136) rotate(-42)">
-      <path d="M 134,0 A 134,47 0 0,1 -134,0" stroke="#F2F6FA" stroke-width="9.5" stroke-linecap="round" fill="none"/>
-    </g>
-  </g>
-
-  <!-- 4. Official Gemini Sparkle -->
-  <g transform="translate(173 21) scale(1.72)">
-    <path d="M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81" fill="url(#gem-v2-d-mark)"/>
-  </g>
-
-  <!-- 5. Official OpenAI Blossom -->
-  <g transform="translate(81 200) scale(2.0)">
-    <path d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z" fill="#00E5A3"/>
-  </g>
-
-  <!-- 6. Center Arrow (Unified W=9.5) -->
-  <g stroke="#F2F6FA" stroke-width="9.5" stroke-linecap="round" stroke-linejoin="round">
-    <line x1="258" y1="136" x2="322" y2="136"/>
-    <polyline points="300,113 324,136 300,159" fill="none"/>
-  </g>
-
-  <!-- 7. Right Local PC Terminal (Unified W=9.5 on > and _ pill) -->
-  <g>
-    <rect x="364" y="70" width="180" height="132" rx="24" fill="#F2F6FA"/>
-    <polyline points="399,110 425,136 399,162" fill="none" stroke="#080D14" stroke-width="9.5" stroke-linecap="round" stroke-linejoin="round"/>
-    <rect x="438" y="153" width="44" height="9.5" rx="4.75" fill="#00E5A3"/>
-  </g>
-</svg>
+            <img class="brand-v2-img" src="/static/favicon.svg" width="34" height="34" alt="">
           </div>
           <div class="brand-titles">
-            <h1>WebAI<span class="brand-two">2</span>PC</h1>
+            <h1>DotWeb2PC</h1>
             <div class="brand-sub" id="brand-subtitle">本机设备：__DEVICE_LABEL__ · 版本 v__VERSION__</div>
           </div>
           <div class="header-status-group">
@@ -170,9 +36,10 @@
         <div class="header-right-group">
           <div class="ws-actions header-service-btns">
             <button type="button" class="btn btn-primary" id="quick-restore-dev-btn" style="display:none;">恢复开发</button>
-            <a href="/tutorials" class="btn" id="top-open-tutorials-btn" title="打开 6 大场景交互式实战教程与排障速查">实战教程</a>
+            <a href="/tutorials" class="btn" id="top-open-tutorials-btn" title="查看连接教程与排障指南">实战教程</a>
+            <button type="button" class="btn theme-quick-btn" id="theme-toggle-btn" title="切换浅色与深色模式" aria-label="切换浅色与深色模式">深色模式</button>
             <button type="button" class="btn lang-toggle-btn" id="lang-toggle-btn" title="切换界面语言 / Switch Language" aria-label="切换语言 / Switch Language"><span class="lang-opt active" data-lang-opt="zh">中</span><span class="lang-sep">/</span><span class="lang-opt" data-lang-opt="en">EN</span></button>
-            <button type="button" class="btn settings-trigger-btn" id="open-settings-btn" title="打开设置页（连接网关、Python 环境、工具扩展、技能管理、外观风格 · 快捷键 Ctrl+,）">
+            <button type="button" class="btn settings-trigger-btn" id="open-settings-btn" title="打开设置（Ctrl+,）">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="12" cy="12" r="3"></circle>
                 <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
@@ -221,315 +88,154 @@
       <!-- VIEW 1: APP-SHELL SPLIT WORKBENCH (主控首页 · 零卡片堆叠)          -->
       <!-- ================================================================ -->
       <div id="workbench-view" class="workbench-view active">
-        <!-- FIRST-ENTRY 3-STEP ONBOARDING WIZARD (Auto-shown when sessions == 0, re-openable via #open-onboarding-btn) -->
-        <section class="ob-wizard-band" id="onboarding-wizard-band" style="display:none;" aria-label="首次连接配置向导">
+        <!-- Work setup is separate from permissions and gateway management. -->
+        <section class="ob-wizard-band lg-glass" id="onboarding-wizard-band" style="display:none;" aria-labelledby="dot-setup-title">
           <div class="ob-wizard-inner">
             <div class="ob-wizard-top">
-              <div class="ob-wizard-title-group">
-                <span class="ob-kicker-badge">首次接入向导</span>
-                <h2 class="ob-wizard-title">4 步连上并体验你的网页端 AI</h2>
-              </div>
-
-              <div class="ob-stepper" role="tablist" aria-label="配置向导步骤">
-                <button type="button" class="ob-step-pill active" id="ob-step-tab-1" data-ob-step="1" role="tab" aria-selected="true">
-                  <span class="ob-step-num" id="ob-step-num-1">1</span>
-                  <span>语言、平台与资源</span>
-                </button>
-                <span class="ob-step-line" aria-hidden="true"></span>
-                <button type="button" class="ob-step-pill" id="ob-step-tab-2" data-ob-step="2" role="tab" aria-selected="false">
-                  <span class="ob-step-num" id="ob-step-num-2">2</span>
-                  <span>生成网址并授权</span>
-                </button>
-                <span class="ob-step-line" aria-hidden="true"></span>
-                <button type="button" class="ob-step-pill" id="ob-step-tab-3" data-ob-step="3" role="tab" aria-selected="false">
-                  <span class="ob-step-num" id="ob-step-num-3">3</span>
-                  <span>选目录与首句验证</span>
-                </button>
-                <span class="ob-step-line" aria-hidden="true"></span>
-                <button type="button" class="ob-step-pill" id="ob-step-tab-4" data-ob-step="4" role="tab" aria-selected="false">
-                  <span class="ob-step-num" id="ob-step-num-4">4</span>
-                  <span>连上后立刻体验</span>
-                </button>
-              </div>
-
-              <div class="ob-top-actions">
-                <button type="button" class="btn btn-ghost btn-sm" id="ob-copy-ai-guide-btn" title="复制完整陪配提示词发给任意网页 AI，手把手带你配">让 AI 带我配</button>
-                <button type="button" class="btn btn-ghost btn-sm" id="ob-dismiss-btn">跳过向导 ×</button>
-              </div>
+              <h2 class="ob-wizard-title" id="dot-setup-title">懒人式 Agent 一键部署</h2>
+              <button type="button" class="btn btn-ghost btn-sm" id="ob-dismiss-btn" title="可随时从主控台重新打开">收起向导</button>
             </div>
-
-            <!-- STEP 1: Language, Target Host, Existing Assets -->
-            <div class="ob-pane active" id="ob-pane-1" role="tabpanel">
-              <div class="ob-step1-grid">
-                <!-- Col 1: Language & Host -->
-                <div class="ob-col-card">
-                  <div class="ob-field-block">
-                    <div class="ob-field-label">1. 界面语言</div>
-                    <div class="ob-seg-group" id="ob-lang-group">
-                      <button type="button" class="ob-seg-choice active" data-ob-lang="zh">简体中文</button>
-                      <button type="button" class="ob-seg-choice" data-ob-lang="en">English</button>
-                    </div>
-                  </div>
-
-                  <div class="ob-field-block" style="margin-top:16px;">
-                    <div class="ob-field-label">2. 准备连接哪个网页 AI？</div>
-                    <div class="ob-host-cards" id="ob-host-group">
-                      <button type="button" class="ob-choice-card active" data-ob-host="gemini">
-                        <div class="ob-choice-head">
-                          <span class="ob-radio-dot"></span>
-                          <span class="ob-choice-title">网页版 Google Gemini</span>
-                        </div>
-                        <div class="ob-choice-desc">支持桌面浏览器任务模式与同账号手机端 Gemini App 同步远控</div>
-                      </button>
-                      <button type="button" class="ob-choice-card" data-ob-host="chatgpt">
-                        <div class="ob-choice-head">
-                          <span class="ob-radio-dot"></span>
-                          <span class="ob-choice-title">网页版 ChatGPT</span>
-                        </div>
-                        <div class="ob-choice-desc">装好后日常用普通 Chat 零智能体额度改代码，长任务用 Work</div>
-                      </button>
-                    </div>
-
-                    <div class="ob-sub-tier" id="ob-chatgpt-tier-wrap" style="display:none;">
-                      <span class="ob-sub-label">账号类型：</span>
-                      <button type="button" class="ob-mini-pill active" data-ob-cgpt-tier="workspace">Team / Business / Edu（全功能）</button>
-                      <button type="button" class="ob-mini-pill" data-ob-cgpt-tier="personal">个人 Plus / Pro（只读）</button>
-                    </div>
-                  </div>
-                </div>
-
-                <!-- Col 2: Existing Resources Checkboxes -->
-                <div class="ob-col-card">
-                  <div class="ob-field-label">3. 勾选你手头已有的资源（可不勾，直接免注册开箱用）</div>
-                  <div class="ob-check-list">
-                    <label class="ob-check-card" id="ob-lbl-has-cf">
-                      <input type="checkbox" id="ob-chk-has-cf">
-                      <div class="ob-check-body">
-                        <div class="ob-check-title-row">
-                          <span class="ob-check-title">我有 Cloudflare 账号（或愿用 Google 快捷登录）</span>
-                          <span class="ob-rec-tag">终身固定推荐</span>
-                        </div>
-                        <div class="ob-check-desc">粘贴一次令牌（部署后即刻清零销毁），3 秒自动部署免费专属网关（<code>*.workers.dev</code>，出站 443 WSS TLS + 256-bit 隧道密钥），关机重启网址不变。</div>
-                      </div>
+            <div class="dot-setup-steps">
+              <section class="dot-setup-step lg-glass" aria-labelledby="dot-build-title">
+                <h3 class="card-title" id="dot-build-title"><span class="ob-kicker-badge">步骤 1</span> 选择你的环境并生成 Agent 部署提示词</h3>
+                <p class="card-desc">勾选已有资源与本地环境，一键生成发给本地 Agent 的部署提示词；没有服务器或域名也完全可用。</p>
+                <div class="dot-pb-fields">
+                  <div>
+                    <label class="chk-inline">
+                      <input type="checkbox" class="apple-switch apple-switch-sm" id="dot-pb-has-vps" aria-controls="dot-pb-vps-field">
+                      我有云服务器（VPS）
                     </label>
-
-                    <label class="ob-check-card" id="ob-lbl-has-vps">
-                      <input type="checkbox" id="ob-chk-has-vps">
-                      <div class="ob-check-body">
-                        <div class="ob-check-title-row">
-                          <span class="ob-check-title">我有自己的云服务器（VPS）或自有固定域名</span>
-                        </div>
-                        <div class="ob-check-desc">一键在自有服务器部署 24 小时常驻主站（Caddy TLS 1.3 自有终结 + 256-bit WSS / SSHv2），或接入已有 HTTPS 反代与隧道域名。</div>
-                      </div>
+                    <div id="dot-pb-vps-field" data-pb-field="vps" hidden>
+                      <label class="field-label" for="dot-pb-vps-host">服务器 IP 或主机名</label>
+                      <input type="text" class="flex-input" id="dot-pb-vps-host" placeholder="例如 203.0.113.10" inputmode="url" spellcheck="false" autocapitalize="none" autocomplete="off">
+                      <div class="field-error-msg" id="dot-pb-vps-error" role="alert" hidden></div>
+                    </div>
+                  </div>
+                  <div>
+                    <label class="chk-inline">
+                      <input type="checkbox" class="apple-switch apple-switch-sm" id="dot-pb-has-domain" aria-controls="dot-pb-domain-field">
+                      我有自己的域名
                     </label>
+                    <div id="dot-pb-domain-field" data-pb-field="domain" hidden>
+                      <label class="field-label" for="dot-pb-domain">域名</label>
+                      <input type="text" class="flex-input" id="dot-pb-domain" placeholder="例如 mcp.example.com" inputmode="url" spellcheck="false" autocapitalize="none" autocomplete="off">
+                      <div class="field-error-msg" id="dot-pb-domain-error" role="alert" hidden></div>
+                    </div>
                   </div>
-
-                  <div class="ob-route-summary" id="ob-route-summary">
-                    <span class="ob-route-dot"></span>
-                    <span id="ob-route-summary-text">未勾选额外资源：默认调用系统内置 OpenSSH 免登录直连（本机 Ed25519 密钥 + SSHv2 / HTTPS 加密），零注册直接生成固定连接网址。</span>
+                  <div class="dot-pb-wide callout callout-info wb-compact-callout" id="dot-pb-network-hint" role="status" aria-live="polite">无 VPS 无域名：完全可用！Agent 会直接启用内置免登录 OpenSSH 网关（srv.us）或免费 Cloudflare Workers 固定网关。</div>
+                  <div>
+                    <label class="field-label" for="dot-pb-harness">开发环境（Harness）</label>
+                    <select id="dot-pb-harness" class="flex-input" style="width:100%;min-height:42px;" aria-describedby="dot-pb-harness-hint">
+                      <option value="claude_code">Claude Code</option>
+                      <option value="codex">Codex</option>
+                    </select>
+                    <div class="setting-row-sub" id="dot-pb-harness-hint">会自动切换对应工作守则与推荐传话模型。</div>
                   </div>
-                </div>
-              </div>
-
-              <div class="ob-footer-bar">
-                <span class="ob-footer-hint">所有设置后续随时可在右上角「设置」中更改</span>
-                <div class="ws-actions">
-                  <button type="button" class="btn btn-primary" id="ob-next-to-2-btn">下一步：生成连接网址 →</button>
-                </div>
-              </div>
-            </div>
-
-            <!-- STEP 2: Tailored Single-Path Gateway & Host Binding -->
-            <div class="ob-pane" id="ob-pane-2" role="tabpanel">
-              <!-- Route Switcher (only shown if user checked BOTH Cloudflare & VPS) -->
-              <div class="ob-dual-route-bar" id="ob-dual-route-bar" style="display:none;">
-                <span class="ob-sub-label">你同时勾选了两项资源，当前使用：</span>
-                <button type="button" class="ob-mini-pill active" data-ob-route="cloudflare">Cloudflare 3 秒固定网关（省心推荐）</button>
-                <button type="button" class="ob-mini-pill" data-ob-route="self_hosted">自有云服务器 / 域名</button>
-              </div>
-
-              <!-- Gateway Setup Sub-block B: Cloudflare 3s Deploy -->
-              <div class="ob-gw-setup-box" id="ob-gw-box-cloudflare" style="display:none;">
-                <div class="ob-gw-setup-head">
-                  <strong>部署 Cloudflare 专属固定网关</strong>
-                  <span class="ob-gw-sub">令牌仅用于本次部署，完成后立即销毁</span>
-                </div>
-                <div class="ob-cf-inline-grid">
-                  <a href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" rel="noopener noreferrer" class="btn btn-tonal btn-sm" id="ob-open-cf-tpl-btn">① 打开 Cloudflare 预填令牌页</a>
-                  <input type="password" id="ob-cf-token-input" class="flex-input" placeholder="② 粘贴生成的 Cloudflare API 令牌" autocomplete="off">
-                  <input type="text" id="ob-cf-domain-input" class="flex-input" placeholder="选填：自定义域名（无则留空）">
-                  <button type="button" class="btn btn-primary btn-sm" id="ob-deploy-cf-btn">③ 3 秒部署固定网址</button>
-                </div>
-              </div>
-
-              <!-- Gateway Setup Sub-block C: VPS / Custom Domain -->
-              <div class="ob-gw-setup-box" id="ob-gw-box-vps" style="display:none;">
-                <div class="ob-gw-setup-head">
-                  <div class="ws-actions">
-                    <strong>接入自有云服务器或固定域名</strong>
-                    <button type="button" class="ob-mini-pill active" data-ob-vps-mode="vps">云服务器一键建主站</button>
-                    <button type="button" class="ob-mini-pill" data-ob-vps-mode="domain">已有 HTTPS 域名</button>
+                  <div>
+                    <label class="field-label" for="dot-pb-browser">Dot 自动化浏览器</label>
+                    <select id="dot-pb-browser" class="flex-input" style="width:100%;min-height:42px;" aria-describedby="dot-pb-browser-hint">
+                      <option value="api" selected>直连 API（免浏览器 · 推荐）</option>
+                      <option value="builtin">内置浏览器（Firefox ESR）</option>
+                      <optgroup label="本机浏览器">
+                        <option value="firefox">Firefox</option>
+                        <option value="chrome">Chrome</option>
+                        <option value="edge">Edge</option>
+                        <option value="safari">Safari</option>
+                      </optgroup>
+                    </select>
+                    <div class="setting-row-sub" id="dot-pb-browser-hint">直连 API（免浏览器）：在内置浏览器登录并授权 MCP，关闭窗口自动提取 Access Token，日常免开浏览器、免反复过 Cloudflare。</div>
                   </div>
-                </div>
-                <div class="ob-cf-inline-grid" id="ob-vps-ip-row">
-                  <input type="text" id="ob-vps-ip-input" class="flex-input" placeholder="服务器公网 IP（如 203.0.113.10）">
-                  <input type="password" id="ob-vps-pw-input" class="flex-input" placeholder="SSH 密码（已配本机密钥可留空）" autocomplete="off">
-                  <button type="button" class="btn btn-primary btn-sm" id="ob-deploy-vps-btn">一键部署 24h 主站</button>
-                </div>
-                <div class="ob-cf-inline-grid" id="ob-vps-domain-row" style="display:none;">
-                  <input type="text" id="ob-custom-domain-url-input" class="flex-input" placeholder="输入已反代本机端口的完整 HTTPS 域名（如 https://mcp.example.com）">
-                  <button type="button" class="btn btn-primary btn-sm" id="ob-save-domain-btn">保存并启用此域名</button>
-                </div>
-              </div>
-
-              <!-- Tailored URL & Host Binding Card -->
-              <div class="ob-bind-card">
-                <div class="ob-bind-url-row">
-                  <span class="wb-url-tag" id="ob-url-badge">Gemini MCP</span>
-                  <div class="mono-value" id="ob-target-url-box" title="点击复制连接地址">正在建立加密连接通道…</div>
-                  <button type="button" class="btn btn-primary" id="ob-copy-and-open-btn">复制地址并打开 Gemini 连接器</button>
-                  <button type="button" class="btn btn-tonal" id="ob-only-copy-url-btn">仅复制地址</button>
-                </div>
-
-                <!-- Host-specific concise 2-line instructions -->
-                <div class="ob-bind-steps" id="ob-steps-gemini">
-                  <div class="ob-step-line-item"><span class="ob-mini-idx">A</span><span><strong>不要把网址直接粘进浏览器地址栏。</strong>打开 <a href="https://gemini.google.com/customize/connectors" target="_blank" rel="noopener noreferrer">gemini.google.com/customize/connectors</a>（或左下角「Personal Intelligence → Connected Apps」），点右上角「+ Custom」，粘贴到「MCP Server URL」配置栏后点 Next。</span></div>
-                  <div class="ob-step-line-item"><span class="ob-mini-idx">B</span><span>确认页点绿色<strong>「本机一键允许连接」</strong>（手机端输入配对码 <code id="ob-pair-code-inline">------</code>），再回到连接器页把 App actions 设为 Always allow。</span></div>
-                  <details class="tut-shot-fold" id="ob-gemini-shots-fold" data-gemini-shot-gallery>
-                    <summary class="tut-shot-summary">
-                      <span class="tut-shot-summary-left">
-                        <svg class="tut-shot-chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 4 10 8 6 12"></polyline></svg>
-                        <span>查看 4 步实拍截图教程</span>
-                      </span>
-                      <span class="tut-shot-hint">点击展开，支持点击放大</span>
-                    </summary>
-                  </details>
-                </div>
-
-                <div class="ob-bind-steps" id="ob-steps-chatgpt" style="display:none;">
-                  <div class="ob-step-line-item"><span class="ob-mini-idx">A</span><span>在本机 ChatGPT 左侧打开「Plugins → + → Add custom MCP server」，名称填 <code>WebAI2PC</code>，粘贴地址并选 OAuth，创建后点 Install。</span></div>
-                  <div class="ob-step-line-item"><span class="ob-mini-idx">B</span><span>弹出确认页点绿色<strong>「本机一键允许连接」</strong>即可；也可点右侧按钮让 Work 模式代填：<button type="button" class="btn btn-ghost btn-sm" id="ob-copy-cgpt-work-btn" style="margin-left:4px;">复制给 Work 模式帮我连接</button></span></div>
-                </div>
-
-                <div class="ob-live-conn-status" id="ob-live-conn-status">
-                  <span class="ob-pulse-dot" id="ob-conn-dot"></span>
-                  <span id="ob-conn-status-text">正在等待网页端完成授权连接（点完允许后此处会自动打勾）…</span>
-                </div>
-              </div>
-
-              <div class="ob-footer-bar">
-                <button type="button" class="btn btn-ghost" id="ob-back-to-1-btn">← 上一步</button>
-                <div class="ws-actions">
-                  <button type="button" class="btn btn-primary" id="ob-next-to-3-btn">下一步：选目录与发首句 →</button>
-                </div>
-              </div>
-            </div>
-
-            <!-- STEP 3: Confirm Workspace Folder & Send First Wake Message -->
-            <div class="ob-pane" id="ob-pane-3" role="tabpanel">
-              <div class="ob-step3-grid">
-                <div class="ob-col-card">
-                  <div class="ob-field-label">1. 确认开放给 AI 的本地工作目录</div>
-                  <div class="ob-ws-row">
-                    <code class="ob-ws-path" id="ob-primary-ws-box">-</code>
-                    <button type="button" class="btn btn-tonal btn-sm" id="ob-pick-folder-btn">换个文件夹</button>
+                  <div>
+                    <label class="field-label" for="dot-pb-relay">Dot 传话模型</label>
+                    <select id="dot-pb-relay" class="flex-input" style="width:100%;min-height:42px;" aria-describedby="dot-pb-relay-hint">
+                      <option value="recommended" selected>推荐（随开发环境）</option>
+                      <option value="inherit">跟随主对话模型 (inherit)</option>
+                      <option value="custom">自定义模型 ID…</option>
+                    </select>
+                    <div class="setting-row-sub" id="dot-pb-relay-hint">选「跟随主对话模型」时，主对话换模型，传话子代理也跟着换。</div>
                   </div>
-                  <div class="ob-choice-desc" style="margin-top:8px;">AI 默认只在此目录内读写与运行代码；每次修改自动留存快照，可在主控台右栏一键撤回。</div>
-                </div>
-
-                <div class="ob-col-card">
-                  <div class="ob-field-label">2. 复制第一句测试指令发给网页端 AI</div>
-                  <div class="ob-wake-box">
-                    <code id="ob-wake-preview-code">@连接器名称 帮我看看当前工作目录里有哪些文件</code>
+                  <div id="dot-pb-relay-field" data-pb-field="relay" hidden>
+                    <label class="field-label" for="dot-pb-relay-custom">自定义传话模型 ID</label>
+                    <input type="text" class="flex-input" id="dot-pb-relay-custom" placeholder="例如 claude-sonnet-5-5" spellcheck="false" autocapitalize="none" autocomplete="off" maxlength="256">
+                    <div class="field-error-msg" id="dot-pb-relay-error" role="alert" hidden></div>
                   </div>
-                  <div class="ws-actions" style="margin-top:10px;">
-                    <button type="button" class="btn btn-primary btn-sm" id="ob-copy-wake-btn">复制首句测试词</button>
-                    <button type="button" class="btn btn-tonal btn-sm" id="ob-copy-skill-btn">复制 AI 操作守则（推荐存入 Skills）</button>
+                  <div class="dot-pb-wide">
+                    <label class="field-label" for="dot-pb-workspace">工作目录</label>
+                    <div class="copy-row">
+                      <input type="text" class="flex-input" id="dot-pb-workspace" placeholder="选择文件夹或输入本机路径" spellcheck="false" autocapitalize="none" autocomplete="off" aria-describedby="dot-pb-workspace-hint">
+                      <button type="button" class="btn" id="ob-pick-folder-btn">选择文件夹</button>
+                    </div>
+                    <div class="setting-row-sub" id="dot-pb-workspace-hint">候选工作目录：只写进提示词，本地 Agent 会先核实为绝对路径并确认已开放，不会因此扩大权限。</div>
+                  </div>
+                  <div class="dot-pb-wide">
+                    <label class="chk-inline">
+                      <input type="checkbox" class="apple-switch apple-switch-sm" id="dot-pb-use-pat" aria-describedby="dot-pb-pat-hint">
+                      使用专用密钥（PAT）
+                    </label>
+                    <div class="setting-row-sub" id="dot-pb-pat-hint">默认使用 OAuth。若使用 PAT，只在服务端的 Secrets 中填写密钥，不要发到聊天里。</div>
+                  </div>
+                  <div class="dot-pb-wide">
+                    <label class="chk-inline">
+                      <input type="checkbox" class="apple-switch apple-switch-sm" id="dot-pb-use-pool" aria-controls="dot-pb-pool-field" aria-describedby="dot-pb-pool-hint">
+                      启用多号池（多个 ChatGPT 账号轮换）
+                    </label>
+                    <div id="dot-pb-pool-field" data-pb-field="pool" hidden>
+                      <label class="field-label" for="dot-pb-pool-count">账号数量</label>
+                      <input type="number" class="flex-input" id="dot-pb-pool-count" min="2" max="10" step="1" value="2" inputmode="numeric">
+                      <div class="field-error-msg" id="dot-pb-pool-error" role="alert" hidden></div>
+                    </div>
+                    <div class="setting-row-sub" id="dot-pb-pool-hint">每个账号都要在自己的 ChatGPT Work 里单独授权插件。浏览器模式隔离本地 Profile（由浏览器自身保留会话与 Cookie，不存明文密码；外部 Profile 仍留于本地浏览器目录）；API 模式通过 crypto_box（已装 cryptography 时用 AES-256-GCM，否则回退标准库 Encrypt-then-MAC）加密保存 Access Token 及可选会话 Cookie 并记录非敏感槽位元数据，支持逐槽位删除及卸载清理状态目录。</div>
                   </div>
                 </div>
-              </div>
-
-              <div class="ob-footer-bar">
-                <button type="button" class="btn btn-ghost" id="ob-back-to-2-btn">← 上一步</button>
-                <div class="ws-actions">
-                  <button type="button" class="btn btn-ghost" id="ob-skip-to-console-btn">直接进入主控台</button>
-                  <button type="button" class="btn btn-primary" id="ob-next-to-4-btn">下一步：连上后立刻体验 →</button>
+                <details class="wb-fold-item">
+                  <summary class="wb-fold-summary" id="mcp-url-label">
+                    <span class="wb-fold-summary-left">
+                      <svg class="summary-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 4 10 8 6 12"></polyline></svg>
+                      查看当前网关地址
+                    </span>
+                  </summary>
+                  <div class="mono-value" id="mcp-url-box" title="点击复制连接地址">正在建立加密连接通道…</div>
+                </details>
+                <div class="dot-pb-actions ws-actions">
+                  <button type="button" class="btn btn-primary" id="dot-pb-generate-btn" aria-controls="dot-pb-output">生成 Agent 一键部署提示词</button>
+                  <button type="button" class="btn btn-tonal" id="dot-pb-copy-btn" disabled>复制提示词</button>
                 </div>
-              </div>
-            </div>
+                <pre id="dot-pb-output" aria-label="生成的 Agent 部署提示词" tabindex="0" dir="auto"></pre>
+              </section>
 
-            <!-- STEP 4: Try 3 One-Shot 3D WebGL2 Demos Immediately -->
-            <div class="ob-pane" id="ob-pane-4" role="tabpanel">
-              <div class="ob-showcase-intro">
-                <span>选一个下面的一句话案例，复制后在对话框里输入 <code>@</code> 选中你刚命名的连接器，粘贴发送即可看效果。</span>
-              </div>
-              <div class="ob-showcase-grid">
-                <div class="ob-showcase-card">
-                  <img class="ob-showcase-thumb" data-showcase-img="blackhole" src="/static/showcase/case-01-blackhole.png" alt="黑洞引力透镜仿真" loading="lazy" width="640" height="360">
-                  <div class="ob-showcase-info">
-                    <h3 class="ob-showcase-title">黑洞引力透镜仿真</h3>
-                    <p class="ob-showcase-meta">写一个纯离线 3D 黑洞网页，支持三组电影机位与物理滑块实时调节。</p>
-                  </div>
-                  <pre class="ob-showcase-prompt-preview" data-ob-showcase-preview="blackhole" hidden></pre>
-                  <div class="ob-showcase-foot">
-                    <button type="button" class="btn btn-primary btn-sm" id="ob-copy-showcase-blackhole-btn" data-ob-copy-showcase="blackhole">复制提示词</button>
-                    <button type="button" class="btn-link-subtle" data-ob-toggle-showcase="blackhole" aria-expanded="false">查看全文</button>
-                  </div>
-                </div>
+              <section class="dot-setup-step lg-glass" aria-labelledby="dot-send-title">
+                <h3 class="card-title" id="dot-send-title"><span class="ob-kicker-badge">步骤 2</span> 发给你的本地 Agent 自动配置</h3>
+                <p class="card-desc">把步骤 1 生成的提示词发给你的 Claude Code / Codex，Agent 会先返回步骤清单，自动把本地通道、直连 API（或所选浏览器）、工作守则、传话子代理与触发 Skill 全部配好，最后给出发给 ChatGPT Work 的指令。</p>
+              </section>
 
-                <div class="ob-showcase-card">
-                  <img class="ob-showcase-thumb" data-showcase-img="holo" src="/static/showcase/case-02-holo-cards.png" alt="元素全息金属典藏卡" loading="lazy" width="640" height="360">
-                  <div class="ob-showcase-info">
-                    <h3 class="ob-showcase-title">元素全息金属典藏卡</h3>
-                    <p class="ob-showcase-meta">无外链生成 3 张带金属彩虹反光的 3D 元素卡，支持悬停倾角与翻转。</p>
-                  </div>
-                  <pre class="ob-showcase-prompt-preview" data-ob-showcase-preview="holo" hidden></pre>
-                  <div class="ob-showcase-foot">
-                    <button type="button" class="btn btn-primary btn-sm" id="ob-copy-showcase-holo-btn" data-ob-copy-showcase="holo">复制提示词</button>
-                    <button type="button" class="btn-link-subtle" data-ob-toggle-showcase="holo" aria-expanded="false">查看全文</button>
-                  </div>
+              <section class="dot-setup-step lg-glass" aria-labelledby="dot-test-title">
+                <h3 class="card-title" id="dot-test-title"><span class="ob-kicker-badge">步骤 3</span> 发给 ChatGPT Work 授权并测试连接</h3>
+                <p class="card-desc">在登录窗口（直连 API 模式点「登录获取凭据」打开内置浏览器；浏览器模式用不带调试端口的登录窗口）里亲自粘贴本地 Agent 给出的指令，从 @ 列表选中 Plugin Creator 后发送并在同一窗口授权（多号池每个账号各做一次，插件名保持一致），测试连通后关闭窗口即可自动提取并填入 Access Token。</p>
+                <div class="dot-pb-actions ws-actions">
+                  <button type="button" class="btn btn-primary" id="dot-pb-test-btn" aria-controls="dot-pb-test-result">测试连接</button>
+                  <button type="button" class="btn btn-tonal" id="ob-copy-wake-btn">复制首句唤醒词</button>
+                  <button type="button" class="btn btn-ghost" id="ob-copy-skill-btn">复制操作守则</button>
                 </div>
-
-                <div class="ob-showcase-card">
-                  <img class="ob-showcase-thumb" data-showcase-img="canyon" src="/static/showcase/case-03-neon-canyon.png" alt="霓虹峡谷 3D 低空飞行" loading="lazy" width="640" height="360">
-                  <div class="ob-showcase-info">
-                    <h3 class="ob-showcase-title">霓虹峡谷 3D 低空飞行</h3>
-                    <p class="ob-showcase-meta">自动建 5 文件本地工程，生成带合成音效的 3D 飞行小游戏并本地运行。</p>
-                  </div>
-                  <pre class="ob-showcase-prompt-preview" data-ob-showcase-preview="canyon" hidden></pre>
-                  <div class="ob-showcase-foot">
-                    <button type="button" class="btn btn-primary btn-sm" id="ob-copy-showcase-canyon-btn" data-ob-copy-showcase="canyon">复制提示词</button>
-                    <button type="button" class="btn-link-subtle" data-ob-toggle-showcase="canyon" aria-expanded="false">查看全文</button>
-                  </div>
-                </div>
-              </div>
-
-              <div class="ob-footer-bar">
-                <button type="button" class="btn btn-ghost" id="ob-back-to-3-btn">← 上一步</button>
-                <div class="ws-actions">
-                  <button type="button" class="btn btn-primary" id="ob-finish-btn">完成并进入主控台</button>
-                </div>
-              </div>
+                <div id="dot-pb-test-result" role="status" aria-live="polite"></div>
+                <code id="ob-wake-preview-code">@DotWeb2PC 调用 pc_get_status</code>
+              </section>
             </div>
           </div>
         </section>
 
         <!-- 1-LINE CONNECTION COMMAND BAR (Collapsed when connected; Details drawer on click) -->
-        <section class="wb-conn-card" id="host-connection-top-card">
+        <section class="wb-conn-card lg-glass" aria-labelledby="host-scene-switcher" id="host-connection-top-card">
           <div class="wb-conn-head">
             <div class="wb-conn-head-left">
-              <div class="host-seg-bar wb-host-seg" id="host-scene-switcher" role="tablist" aria-label="目标网页宿主选择">
-                <button type="button" class="host-seg-btn active" role="tab" aria-selected="true" data-host-scene="gemini">网页版 Gemini</button>
-                <button type="button" class="host-seg-btn" role="tab" aria-selected="false" data-host-scene="chatgpt">网页版 ChatGPT</button>
-              </div>
+              <h2 class="card-title" id="host-scene-switcher">ChatGPT 连接</h2>
               <div class="top-gateway-switcher wb-gw-inline" id="top-gateway-switcher" style="display:none;" role="group" aria-label="已开启连接网关切换"></div>
               <span class="wb-conn-session-chip" id="conn-bar-session-chip" style="display:none;">已连 <strong id="conn-bar-sessions-num">0</strong></span>
             </div>
             <div class="ws-actions wb-conn-head-right">
-              <button type="button" class="btn btn-primary" id="copy-mcp-url-btn" data-copy-url-kind="mcp">复制连接地址</button>
+              <button type="button" class="btn btn-primary" id="copy-mcp-url-btn" data-copy-url-kind="mcp" disabled>复制连接地址</button>
               <button type="button" class="btn btn-tonal" id="run-conn-check-btn">检查连通性</button>
               <button type="button" class="btn btn-ghost" id="toggle-conn-details-btn" aria-expanded="true" aria-controls="wb-conn-drawer">详情与配对 ▾</button>
-              <button type="button" class="btn btn-ghost" id="open-onboarding-btn" title="重新打开首次接入配置向导">接入向导</button>
+              <button type="button" class="btn btn-ghost" id="open-onboarding-btn" aria-controls="onboarding-wizard-band" title="打开 ChatGPT Work 三步接入向导">接入向导</button>
               <button type="button" class="btn btn-ghost" id="open-settings-gateways-btn" data-open-settings="gateways">通道设置</button>
             </div>
           </div>
@@ -554,7 +260,7 @@
             <!-- Compact 1-Line First-Message Wakeup Banner (inside drawer, dismissible) -->
             <div id="first-wake-banner" class="wake-banner wb-wake-compact" style="display:none;" role="region" aria-label="首句唤醒提示">
               <div class="wake-banner-top">
-                <span class="wake-banner-title"><span class="wb-online-dot" aria-hidden="true"></span>已连上网页端 AI · 首句发送唤醒词即可开始</span>
+                <span class="wake-banner-title"><span class="wb-online-dot" aria-hidden="true"></span>已连接 ChatGPT，可发送首句唤醒词</span>
                 <div class="ws-actions">
                   <button type="button" class="btn btn-primary btn-sm wake-banner-btn" id="copy-wake-prompt-btn">复制首句唤醒测试词</button>
                   <button type="button" class="btn btn-sm" id="copy-wake-skill-btn">复制 AI 操作守则（推荐存入 Skills）</button>
@@ -568,7 +274,7 @@
             </div>
 
             <div id="local-loopback-guide" class="callout callout-warn wb-compact-callout" style="display:none;">
-              <span id="local-loopback-warn-title">当前未开启公网 HTTPS 通道，网页端 AI 需要公网 HTTPS 地址才能连接。</span>
+              <span id="local-loopback-warn-title">当前未开启公网 HTTPS 通道，ChatGPT 需要公网 HTTPS 地址才能连接。</span>
               <button type="button" class="btn btn-primary btn-sm" id="quick-enable-cf-btn">一键开启默认连接网关</button>
             </div>
 
@@ -577,65 +283,47 @@
             <div id="workers-proxy-alert" class="callout callout-warn wb-compact-callout wb-proxy-callout" style="display:none;">
               <div class="wb-proxy-callout-body">
                 <div class="callout-strong-title">本机浏览器暂未直连 *.workers.dev（首次绑定提示）</div>
-                <div class="callout-sub-note">若浏览器打开连接器授权页加载缓慢，可在代理软件临时切全局 10 秒完成绑定，或在设置页填写自定义域名。</div>
+                <div class="callout-sub-note">如果授权页加载缓慢，请检查网络，或在通道设置中填写自定义域名。</div>
               </div>
               <div class="ws-actions">
-                <a href="https://gemini.google.com/customize/connectors" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">继续打开 Gemini</a>
                 <button type="button" class="btn btn-sm" id="focus-custom-domain-btn">自定义域名</button>
                 <button type="button" class="btn btn-ghost btn-sm wb-dismiss-btn" id="dismiss-workers-proxy-alert-btn" title="关闭提示" aria-label="关闭提示">×</button>
               </div>
             </div>
 
-            <!-- Host Panel A: Web Gemini -->
-            <div class="host-scene-panel active" id="host-panel-gemini" role="tabpanel">
+            <div class="host-scene-panel active" id="host-panel-chatgpt" role="group" aria-label="ChatGPT 连接地址">
               <div class="url-action-row wb-url-row">
-                <span class="wb-url-tag" id="mcp-url-label" title="完整读写连接地址（网页版 Gemini 与同账号手机端共用）">Gemini MCP</span>
-                <div class="mono-value" id="mcp-url-box" title="点击直接复制连接地址">正在建立加密连接通道…</div>
-                <button type="button" class="btn btn-tonal" id="open-gemini-connectors-btn">打开 Gemini 连接器</button>
+                <span class="wb-url-tag" id="chatgpt-full-url-label">当前网关</span>
+                <div class="mono-value" id="chatgpt-full-url-box" title="点击复制连接地址">正在建立加密连接通道…</div>
+                <button type="button" class="btn btn-tonal btn-sm" id="copy-chatgpt-assist-full-btn" data-open-dot-builder aria-controls="onboarding-wizard-band">配置提示词</button>
+                <button type="button" class="btn btn-sm" id="copy-chatgpt-full-btn" data-copy-url-kind="mcp" disabled>复制地址</button>
               </div>
+              <details class="wb-fold-item">
+                <summary class="wb-fold-summary" id="ro-url-label">
+                  <span class="wb-fold-summary-left">
+                    <svg class="summary-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 4 10 8 6 12"></polyline></svg>
+                    只读地址（不允许写入或运行命令）
+                  </span>
+                </summary>
+                <div class="url-action-row wb-url-row">
+                  <div class="mono-value" id="ro-url-box" title="点击复制只读地址">正在建立加密连接通道…</div>
+                  <button type="button" class="btn btn-sm" id="copy-ro-url-btn" data-copy-url-kind="readonly" disabled>复制只读地址</button>
+                </div>
+              </details>
             </div>
 
-          <!-- Host Panel B: Web ChatGPT -->
-          <div class="host-scene-panel" id="host-panel-chatgpt" role="tabpanel">
-            <div class="chatgpt-dual-grid wb-chatgpt-grid">
-              <div class="chatgpt-ep-box">
-                <span class="field-label" id="chatgpt-full-url-label">Team / Business / Enterprise / Edu 工作区（全功能读写 · 装好后日常用 Chat 省额度，长任务用 Work）</span>
-                <div class="copy-row">
-                  <div class="mono-value" id="chatgpt-full-url-box" title="点击直接复制全权限地址">正在建立加密连接通道…</div>
-                  <button type="button" class="btn btn-primary btn-sm" id="copy-chatgpt-assist-full-btn" data-copy-chatgpt-assist="mcp" title="复制一键配置提示词发给 ChatGPT Work，由 @Plugin Creator 自动创建并完成 OAuth 授权验证" disabled>复制一键配置提示词（发给 Work）</button>
-                  <button type="button" class="btn btn-sm" id="copy-chatgpt-full-btn" data-copy-url-kind="mcp" disabled>仅复制地址</button>
-                </div>
-              </div>
-              <div class="chatgpt-ep-box">
-                <span class="field-label" id="ro-url-label">个人 Plus / Pro 账号（只读连接 · 平台限制写工具时使用，装好后日常用 Chat 省额度）</span>
-                <div class="copy-row">
-                  <div class="mono-value" id="ro-url-box" title="点击直接复制只读地址">正在建立加密连接通道…</div>
-                  <button type="button" class="btn btn-primary btn-sm" id="copy-chatgpt-assist-ro-btn" data-copy-chatgpt-assist="readonly" title="复制只读一键配置提示词发给 ChatGPT Work，由 @Plugin Creator 自动创建并完成 OAuth 授权验证" disabled>复制只读配置提示词（发给 Work）</button>
-                  <button type="button" class="btn btn-sm" id="copy-ro-url-btn" data-copy-url-kind="readonly" disabled>仅复制地址</button>
-                </div>
-              </div>
-            </div>
-          </div>
+            <p id="conn-private-url-notice" class="setting-row-sub">连接地址和配置提示词仅供本人使用，请勿公开分享。</p>
 
-          <p id="conn-private-url-notice" style="margin:6px 0 0;font-size:12px;line-height:1.45;color:var(--text-secondary);">注意：控制台复制出的连接地址与接入指令仅限填入本人登录的 AI 账号，请勿截图或粘贴发到群聊、公开帖子与 Issue。</p>
-
-          <!-- Clean Collapsible Footer Strips (Guide + Pairing/Sessions, zero micro-button clutter) -->
           <div class="wb-fold-strips">
-            <details id="gemini-https-guide-details" class="wb-fold-item">
+            <details class="wb-fold-item">
               <summary class="wb-fold-summary">
                 <span class="wb-fold-summary-left">
                   <svg class="summary-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 4 10 8 6 12"></polyline></svg>
-                  <span id="gemini-guide-summary-text">首次绑定步骤与唤醒词</span>
+                  唤醒词与教程
                 </span>
               </summary>
-              <div class="wb-fold-body" id="gemini-https-guide">
-                <ol class="wb-guide-ol">
-                  <li><strong>Gemini：</strong><strong>勿在浏览器地址栏直接打开 <code>/mcp</code></strong>，请打开 <a href="https://gemini.google.com/customize/connectors" target="_blank" rel="noopener noreferrer"><code>gemini.google.com/customize/connectors</code></a>（或左下角菜单 <code>Personal Intelligence -&gt; Connected Apps</code>），点右上角 <code>+ Custom</code>，把上方 <code>https://.../mcp</code> 粘贴到 <code>MCP Server URL</code> 配置栏点 <code>Next</code>，确认页点「本机一键允许连接」并把 <code>App actions</code> 设为 <code>Always allow</code>；首句输入 <code>@连接器名称</code> 唤醒。</li>
-                  <li><strong>ChatGPT（一键配置 · 装好后日常用 Chat 省额度）：</strong>网关就绪后点上方「复制一键配置提示词（发给 Work）」（个人只读账号点「复制只读配置提示词（发给 Work）」），直接粘贴发给网页版 ChatGPT 的 <code>Work</code> 模式即可由 <code>@Plugin Creator</code> 自动创建 <code>WebAI2PC</code> 插件并按标准 OAuth 流程完成授权验证。装好后同账号互通：日常改代码跑脚本切回普通 <code>Chat</code> 模式发 <code>@WebAI2PC</code>（快且不扣 <code>Work / Codex</code> 额度），跨应用长程交付与定时任务切 <code>Work</code> 模式发 <code>@WebAI2PC</code>，首次调用 <code>pc_get_status</code> 验证。</li>
-                </ol>
-                <div class="ws-actions" style="margin-top:10px;">
-                  <button type="button" class="btn btn-sm" id="copy-gemini-guide-wake-btn">复制唤醒词</button>
-                  <button type="button" class="btn btn-sm" id="copy-host-skill-btn">复制 AI 守则</button>
+              <div class="wb-fold-body">
+                <div class="ws-actions">
                   <button type="button" class="btn btn-sm" id="copy-chatgpt-wake-btn">复制 ChatGPT 首句</button>
                   <button type="button" class="btn btn-sm" id="copy-chatgpt-skill-btn">复制 ChatGPT 守则</button>
                   <a href="/tutorials" class="btn btn-sm" id="guide-open-tutorials-link">图文教程</a>
@@ -726,6 +414,21 @@
           </div>
         </section>
 
+        <button type="button" class="dot-summary lg-glass" id="dot-summary-open-btn" data-open-claude-dot aria-controls="settings-pane-claude-dot" title="打开模型与 Dot 插件">
+          <span class="sr-only">打开模型与 Dot 插件设置</span>
+          <span class="dot-summary-item">
+            <span class="dot-summary-label">当前环境</span>
+            <span class="dot-summary-value" id="dot-summary-harness">待获取</span>
+          </span>
+          <span class="dot-summary-item">
+            <span class="dot-summary-label">传话模型</span>
+            <span class="dot-summary-value" id="dot-summary-relay">待获取</span>
+          </span>
+          <span class="dot-summary-item">
+            <span class="dot-summary-label">Dot 插件</span>
+            <span class="dot-summary-value" id="dot-summary-plugin">待获取</span>
+          </span>
+        </button>
 
         <!-- LOWER 2-COLUMN WORKBENCH GRID: Workspaces+Safety (Left) & Activity+Undo (Right) -->
         <div class="wb-main-grid">
@@ -898,7 +601,7 @@
       <!-- ================================================================ -->
       <div id="settings-view" class="settings-view" style="display:none;" role="region" aria-label="系统设置">
         <div class="settings-layout">
-          <!-- Left Sidebar Navigation (5 Categories) -->
+          <!-- Settings navigation -->
           <aside class="settings-sidebar" aria-label="设置分类">
             <div class="settings-sidebar-head">
               <button type="button" class="btn btn-sm settings-sidebar-back" id="close-settings-btn">← 返回主控台</button>
@@ -915,6 +618,9 @@
               <button type="button" class="settings-nav-btn" role="tab" aria-selected="false" data-settings-cat="runtime">
                 <span>环境与系统</span>
               </button>
+              <button type="button" class="settings-nav-btn" role="tab" id="settings-tab-claude-dot" aria-selected="false" aria-controls="settings-pane-claude-dot" data-settings-cat="claude-dot" data-settings-tab="claude-dot">
+                <span>模型与 Dot 插件</span>
+              </button>
               <button type="button" class="settings-nav-btn" role="tab" aria-selected="false" data-settings-cat="tools">
                 <span>工具与扩展</span>
                 <span class="tab-count-pill" id="tab-badge-tools">工作区</span>
@@ -926,9 +632,6 @@
               <button type="button" class="settings-nav-btn" role="tab" aria-selected="false" data-settings-cat="usage">
                 <span>用量与 Token</span>
                 <span class="tab-count-pill" id="tab-badge-usage">0</span>
-              </button>
-              <button type="button" class="settings-nav-btn" role="tab" aria-selected="false" data-settings-cat="appearance">
-                <span>外观与图标</span>
               </button>
             </nav>
           </aside>
@@ -990,7 +693,7 @@
 
                     <div class="gw-card-url-row" id="gw-url-row-instant" style="display:none;">
                       <div class="gw-card-url-box" id="gw-url-instant">-</div>
-                      <button type="button" class="btn btn-sm" id="gw-copy-ro-instant" data-gw-copy-ro="instant" style="display:none;">复制 Plus/Pro 只读</button>
+                      <button type="button" class="btn btn-sm" id="gw-copy-ro-instant" data-gw-copy-ro="instant" style="display:none;">复制只读地址</button>
                       <button type="button" class="btn btn-tonal btn-sm" id="gw-copy-instant" data-gw-copy="instant">复制此卡地址</button>
                       <button type="button" class="btn btn-sm" id="gw-probe-instant" data-gw-probe="instant">检活测速</button>
                     </div>
@@ -1119,7 +822,7 @@
 
                     <div class="gw-card-url-row" id="gw-url-row-workers_dev" style="display:none;">
                       <div class="gw-card-url-box" id="gw-url-workers_dev">-</div>
-                      <button type="button" class="btn btn-sm" id="gw-copy-ro-workers_dev" data-gw-copy-ro="workers_dev" style="display:none;">复制 Plus/Pro 只读</button>
+                      <button type="button" class="btn btn-sm" id="gw-copy-ro-workers_dev" data-gw-copy-ro="workers_dev" style="display:none;">复制只读地址</button>
                       <button type="button" class="btn btn-tonal btn-sm" id="gw-copy-workers_dev" data-gw-copy="workers_dev">复制此卡地址</button>
                       <button type="button" class="btn btn-sm" id="gw-probe-workers_dev" data-gw-probe="workers_dev">检活测速</button>
                     </div>
@@ -1220,7 +923,7 @@
 
                     <div class="gw-card-url-row" id="gw-url-row-self_hosted" style="display:none;">
                       <div class="gw-card-url-box" id="gw-url-self_hosted">-</div>
-                      <button type="button" class="btn btn-sm" id="gw-copy-ro-self_hosted" data-gw-copy-ro="self_hosted" style="display:none;">复制 Plus/Pro 只读</button>
+                      <button type="button" class="btn btn-sm" id="gw-copy-ro-self_hosted" data-gw-copy-ro="self_hosted" style="display:none;">复制只读地址</button>
                       <button type="button" class="btn btn-tonal btn-sm" id="gw-copy-self_hosted" data-gw-copy="self_hosted">复制此卡地址</button>
                       <button type="button" class="btn btn-sm" id="gw-probe-self_hosted" data-gw-probe="self_hosted">检活测速</button>
                     </div>
@@ -1566,6 +1269,75 @@
                   </div>
                 </div>
               </div>
+            </section>
+
+            <section class="settings-pane" id="settings-pane-claude-dot" role="tabpanel" aria-labelledby="settings-tab-claude-dot">
+              <div class="settings-pane-head">
+                <h2 class="settings-pane-title">模型与 Dot 插件</h2>
+                <p class="settings-pane-desc">主模型可直接在 Claude Code / Codex 中切换；此处统一管理当前开发环境、Dot 传话模型与优化插件。</p>
+              </div>
+
+              <div class="dot-model-grid">
+                <section class="dot-model-card lg-glass" aria-labelledby="dot-harness-title">
+                  <div class="field-head-between">
+                    <h3 class="card-title" id="dot-harness-title">当前开发环境（Harness）</h3>
+                    <span class="tab-count-pill" id="dot-harness-status-badge" role="status">待获取</span>
+                  </div>
+                  <p class="card-desc">切换 Claude Code 或 Codex 后，会自动联动工作守则、插件配置、推荐传话模型及一键部署向导。</p>
+                  <span class="field-label" id="dot-harness-label">开发环境</span>
+                  <div class="rules-mode-seg" id="dot-harness-group" role="radiogroup" aria-labelledby="dot-harness-label">
+                    <button type="button" class="rules-mode-seg-btn active" role="radio" aria-checked="true" aria-pressed="true" data-dot-harness="claude_code" disabled>Claude Code</button>
+                    <button type="button" class="rules-mode-seg-btn" role="radio" aria-checked="false" aria-pressed="false" data-dot-harness="codex" disabled>Codex</button>
+                  </div>
+                  <div class="setting-row-sub" id="dot-harness-rec-hint">当前推荐传话模型：Claude Opus 5.5 · Medium</div>
+                </section>
+
+                <section class="dot-model-card lg-glass" aria-labelledby="dot-relay-title">
+                  <div class="field-head-between">
+                    <h3 class="card-title" id="dot-relay-title">Dot 传话模型</h3>
+                    <span class="tab-count-pill" id="dot-relay-status-badge" role="status">待获取</span>
+                  </div>
+                  <label class="field-label" for="dot-relay-model-select">传话模型</label>
+                  <select id="dot-relay-model-select" class="flex-input" disabled>
+                    <option value="inherit">跟随主模型 (inherit)</option>
+                    <option value="claude-opus-5-5">Claude Opus 5.5 · 推荐</option>
+                    <option value="gpt-6.2-sol">GPT 6.2 Sol</option>
+                    <option value="__custom__">自定义模型 ID…</option>
+                  </select>
+                  <div id="dot-relay-custom-field" hidden>
+                    <label class="field-label" for="dot-relay-custom-input">自定义传话模型 ID</label>
+                    <input type="text" class="flex-input" id="dot-relay-custom-input" placeholder="例如 claude-sonnet-5-5" spellcheck="false" autocapitalize="none" autocomplete="off" maxlength="256" disabled>
+                  </div>
+                  <span class="field-label" id="dot-relay-effort-label">思考强度</span>
+                  <div class="dot-effort-group" id="dot-relay-effort-group" role="group" aria-labelledby="dot-relay-effort-label">
+                    <button type="button" data-relay-effort="low" aria-pressed="false" disabled>Low</button>
+                    <button type="button" data-relay-effort="medium" aria-pressed="false" disabled>Medium <small>推荐</small></button>
+                    <button type="button" data-relay-effort="high" aria-pressed="false" disabled>High</button>
+                    <button type="button" data-relay-effort="xhigh" aria-pressed="false" disabled>xHigh</button>
+                    <button type="button" data-relay-effort="max" aria-pressed="false" disabled>Max</button>
+                  </div>
+                  <div class="dot-pb-actions ws-actions">
+                    <button type="button" class="btn btn-primary" id="dot-relay-save-btn" disabled>保存传话模型</button>
+                    <button type="button" class="btn btn-tonal" id="dot-relay-recommend-btn" disabled>应用推荐：Claude Opus 5.5 · Medium</button>
+                  </div>
+                </section>
+              </div>
+
+              <section class="dot-model-card dot-plugin-card lg-glass" aria-labelledby="dot-plugin-title">
+                <div class="field-head-between">
+                  <h3 class="card-title" id="dot-plugin-title">Dot Astra Agent 优化插件</h3>
+                  <label class="chk-inline">
+                    <span class="tab-count-pill" id="dot-plugin-status-pill" role="status">待获取</span>
+                    <input type="checkbox" class="apple-switch" id="dot-plugin-master-toggle" role="switch" aria-label="启用 Dot Astra Agent 优化插件" aria-controls="dot-plugin-features-list" checked disabled>
+                  </label>
+                </div>
+                <p class="card-desc" id="dot-plugin-desc">插件默认开启。可分别调整 7 项内置优化，再同步到本机。</p>
+                <div class="setting-row-sub" id="dot-plugin-kit-status" role="status"></div>
+                <div class="dot-plugin-features" id="dot-plugin-features-list" aria-label="内置优化" role="group"></div>
+                <div class="dot-pb-actions ws-actions">
+                  <button type="button" class="btn btn-primary" id="dot-plugin-sync-btn" disabled>同步插件</button>
+                </div>
+              </section>
             </section>
 
             <!-- Category 3: 工具与扩展 -->
@@ -2071,15 +1843,6 @@
               </div>
             </section>
 
-            <!-- Category 5: 外观与图标 -->
-            <section class="settings-pane" id="settings-pane-appearance" role="tabpanel">
-              <div class="settings-pane-head">
-                <h2 class="settings-pane-title">外观与图标</h2>
-                <p class="settings-pane-desc">切换浅深模式、4 套主题风格包、4 套 IP 图标与转向姿态，偏好保存在本地浏览器。</p>
-              </div>
-              <div data-appearance-switcher data-appearance-inline="1" id="settings-appearance-mount"></div>
-            </section>
-
             <!-- Category 6: 用量与 Token 统计 (CPA 风格看板) -->
             <section class="settings-pane" id="settings-pane-usage" role="tabpanel">
               <div class="settings-pane-head settings-pane-head-flex" style="margin-bottom:10px;">
@@ -2117,8 +1880,8 @@
                   <select id="usage-filter-model" class="flex-input" style="max-width:180px;height:30px;font-size:12px;"><option value="">全部模型 (Models)</option></select>
                   <select id="usage-filter-source" class="flex-input" style="max-width:160px;height:30px;font-size:12px;">
                     <option value="">全部来源 (Source)</option>
-                    <option value="ferdium_task">Ferdium Task</option>
-                    <option value="gemini_task">Chrome Task</option>
+                    <option value="ferdium_chatgpt_dot">Ferdium · ChatGPT Dot</option>
+                    <option value="chatgpt_dot_web">Chrome · ChatGPT Dot</option>
                     <option value="mcp_only">MCP Local</option>
                   </select>
                   <select id="usage-filter-status" class="flex-input" style="max-width:140px;height:30px;font-size:12px;">
@@ -2262,23 +2025,19 @@
                   </div>
                   <div class="setting-row">
                     <div class="setting-row-text">
-                      <div class="setting-row-title">Gemini 4 Neon 折算定价模型</div>
-                      <div class="setting-row-sub">当 CC Switch 价目表无 gemini-4-neon 时，按此模型单价估算费用</div>
+                      <div class="setting-row-title">历史记录的参考定价模型</div>
+                      <div class="setting-row-sub">缺少原模型单价时，使用 CC Switch 价目表中的参考价格估算费用。</div>
                     </div>
                     <div class="ws-actions">
-                      <select id="sel-usage-neon-pricing" class="flex-input" style="min-width:190px;max-width:240px;">
-                        <option value="gemini-3.1-pro-preview">gemini-3.1-pro-preview</option>
-                        <option value="gemini-4-argon">gemini-4-argon</option>
-                        <option value="gemini-4-carbon">gemini-4-carbon</option>
-                        <option value="gemini-2.5-pro">gemini-2.5-pro</option>
-                        <option value="gemini-3.5-flash">gemini-3.5-flash</option>
+                      <select id="sel-usage-neon-pricing" class="flex-input" aria-label="历史记录的参考定价模型" style="min-width:190px;max-width:240px;">
+                        <option value="" disabled selected>等待模型价目表…</option>
                       </select>
                     </div>
                   </div>
                   <div class="setting-row">
                     <div class="setting-row-text">
                       <div class="setting-row-title">Ferdium / 浏览器前端采集脚本</div>
-                      <div class="setting-row-sub">Ferdium 已自动写入 <code>recipes\google-gemini\user.js</code>；Chrome 装油猴后点右侧即可安装</div>
+                      <div class="setting-row-sub">按使用环境下载脚本，安装前请先检查脚本内容和授权范围。</div>
                     </div>
                     <div class="ws-actions">
                       <a href="/api/studio/usage/ferdium-user.js" target="_blank" rel="noopener" class="btn btn-sm">下载 Ferdium user.js</a>
@@ -2354,5 +2113,8 @@
   <script id="studio-boot-data" type="application/json">__STUDIO_BOOT_JSON__</script>
   <script src="/static/brand-packs.js" defer></script>
   <script src="/static/studio.js" defer></script>
+  <script src="/static/liquid-glass.js" defer></script>
+  <script src="/static/dot-studio-ext.js" defer></script>
+  <script src="/static/dot-pool-ui.js" defer></script>
 </body>
 </html>

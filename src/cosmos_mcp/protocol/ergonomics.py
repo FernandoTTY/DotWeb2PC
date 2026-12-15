@@ -192,8 +192,9 @@ _DIRTY_SESSION_ID_PLACEHOLDERS: FrozenSet[str] = frozenset(
         "string",
         "xxx",
         "user",
-        "gemini",
+        "gemini",  # Reject obsolete host names as anonymous session placeholders.
         "chatgpt",
+        "dotweb2pc",
         "claude",
         "agent",
         "1",
@@ -2070,7 +2071,7 @@ def _format_rule_doc_item(
 
 
 def _is_unmounted_home_dot_dir(target_path: Path, explicit_ws_norms: Optional[Set[str]] = None) -> bool:
-    """Block hidden tool-config directories directly under `Path.home()` (`~/.*`, e.g. `~/.codex`, `~/.claude`, `~/.cursor`, `~/.gemini`, `~/.dsh`, `~/.agents`, `~/.cc-switch`) unless explicitly configured in `workspace_roots`."""
+    """Block hidden tool-config directories directly under `Path.home()` (`~/.*`, e.g. `~/.codex`, `~/.claude`, `~/.cursor`, `~/.dsh`, `~/.agents`, `~/.cc-switch`) unless explicitly configured in `workspace_roots`."""
     try:
         resolved = _clean_resolved_path(target_path)
     except OSError:
@@ -2306,6 +2307,39 @@ def strip_tool_prefix(tool_name: str, prefix: str = "pc") -> str:
             if cand in ALL_CORE_BASE_TOOLS:
                 return cand
     return clean
+
+
+def render_dot_skill_markdown(*args: Any, **kwargs: Any) -> str:
+    """Keep the shared renderer's live scope/tool lists, replacing only its legacy host guidance."""
+    from cosmos_mcp.protocol.skill_renderer import render_skill_markdown
+
+    kwargs.setdefault("connector_name", "DotWeb2PC")
+    guide = render_skill_markdown(*args, **kwargs)
+    lines = []
+    for line in guide.splitlines():
+        if line.startswith("### 1. 宿主唤醒"):
+            line = "### 1. 连接 ChatGPT Dot"
+        elif line.startswith("### 1. Connector Master"):
+            line = "### 1. Connect ChatGPT Dot"
+        elif line.startswith(("- 网页版 ", "- In Web ")):
+            if line.startswith("- 网页版 ChatGPT"):
+                line = "- 将配置提示词发送给 ChatGPT Work 工作区，按提示亲自授权，安装后立即测试 `@DotWeb2PC` 连接。"
+            elif line.startswith("- In Web ChatGPT"):
+                line = "- Send the setup prompt to ChatGPT Work, approve the connection, then test `@DotWeb2PC`."
+            else:
+                continue
+        elif line.startswith("### 2. 保持连接器"):
+            line = "### 2. 工作区权限"
+        elif line.startswith("- 在已挂载本连接器"):
+            line = "- 只使用已授权的工具和目录，按提示确认操作。"
+        elif "task_mode_howto" in line:
+            line = line.partition("；在 ")[0] + "。" if "；在 " in line else line.partition("; in ")[0] + "."
+        elif "免审批状态" in line:
+            line = line.partition("，不在挂载")[0] + "。"
+        elif "Always-allow session" in line:
+            line = line.partition(" instead of host")[0] + "."
+        lines.append(line.replace("WebAI2PC (Cosmos MCP)", "DotWeb2PC (ChatGPT Dot)"))
+    return "\n".join(lines) + "\n"
 
 
 def sanitize_ghost_tool_mentions(

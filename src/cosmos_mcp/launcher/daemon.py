@@ -2046,6 +2046,11 @@ class StandaloneSupervisorLoop:
         self._ssh_job: Optional[OwnedJobHandle] = None
         self._active_ssh_sig: Optional[tuple[str, int, int, str]] = None
         self._ssh_retry_not_before: float = 0.0
+        self._ssh_failure_count = 0
+        self._ssh_forward_failures = 0
+        self._ssh_started_mono = 0.0
+        self._ssh_retiring: Optional[subprocess.Popen[Any]] = None
+        self._ssh_heal_requested = False
         self._ssh_log_offset: int = 0
         self._last_tunnel_error: str = ""
         self._tunnel_ready_url: str = ""
@@ -2723,9 +2728,25 @@ class StandaloneSupervisorLoop:
             return
         if ((slot.ready and slot.ready_url == clean_u) and not recheck_existing) or slot.probing_url == clean_u:
             return
-        slot.probing_url = clean_u
         slot_id = slot.slot_id
         eff_tm = tunnel_mode or slot.submode or self.mode
+        ssh_probe = slot_id == "self_hosted" and eff_tm == "vps" and self._vps_wss_supervisor is None
+        ssh_proc = self._ssh_proc if ssh_probe else None
+        if ssh_probe and ssh_proc is None:
+            return
+        if ssh_probe and self._ssh_forward_failures and time.monotonic() < self._ssh_started_mono + 10.0:
+            # A previous listener can still answer HTTPS while this SSH is negotiating its forward.
+            slot.next_reprobe_mono = self._ssh_started_mono + 10.0
+            return
+        slot.probing_url = clean_u
+
+        def _stale_ssh_probe() -> bool:
+            if ssh_proc is None:
+                return slot_id == "self_hosted" and self._active_ssh_sig is not None
+            return (
+                self._ssh_proc is not ssh_proc or ssh_proc.poll() is not None
+                or slot.submode != "vps" or not slot.enabled or slot.public_url.rstrip("/") != clean_u
+            )
 
         def _probe_worker() -> None:
             try:
@@ -2735,9 +2756,10 @@ class StandaloneSupervisorLoop:
             except Exception as exc:
                 res = {"ok": False, "error": str(exc)}
             finally:
-                if slot.probing_url == clean_u:
-                    slot.probing_url = ""
-            if self._should_stop() or not slot.enabled:
+                with self._status_io_lock:
+                    if slot.probing_url == clean_u and not _stale_ssh_probe():
+                        slot.probing_url = ""
+            if self._should_stop() or not slot.enabled or _stale_ssh_probe():
                 return
             is_instant_subch = slot_id == "instant" and clean_u in (
                 (slot.srvus_url or "").strip().rstrip("/"),
@@ -2767,6 +2789,11 @@ class StandaloneSupervisorLoop:
                         gateway_id=slot_id,
                     )
                 with self._status_io_lock:
+                    if _stale_ssh_probe():
+                        return
+                    if ssh_proc is not None:
+                        self._reset_ssh_retry()
+                        self._ssh_heal_requested = False
                     slot.ready = True
                     slot.ready_url = clean_u
                     slot.state = "ready"
@@ -2795,6 +2822,8 @@ class StandaloneSupervisorLoop:
                     or any(tok in err_note for tok in ("http_error_530", "http_error_502", "cf_error_1027"))
                 )
                 with self._status_io_lock:
+                    if _stale_ssh_probe():
+                        return
                     slot.consecutive_failures = int(getattr(slot, "consecutive_failures", 0) or 0) + 1
                     if (
                         recheck_existing
@@ -2822,6 +2851,8 @@ class StandaloneSupervisorLoop:
                     last_h = getattr(slot, "_last_heal_stop_mono", None)
                     heal_restart = slot.consecutive_failures >= 3 and (last_h is None or (now_f - float(last_h)) >= 45.0)
                     if heal_restart:
+                        if ssh_proc is not None:
+                            self._ssh_heal_requested = True
                         slot._last_heal_stop_mono = now_f  # type: ignore[attr-defined]
                         slot.consecutive_failures = 0
                     slot.next_reprobe_mono = now_f + max(0.05, float(self._tunnel_reprobe_interval_sec))
@@ -2830,8 +2861,8 @@ class StandaloneSupervisorLoop:
                 if heal_restart:
                     if slot_id == "instant":
                         self._stop_srvus_supervisor() if self._srvus_fixed_active else self._stop_cf_quick_supervisor()
-                    elif slot_id == "self_hosted":
-                        self._stop_cf_named_supervisor() if slot.submode == "cloudflare_token" else self._stop_ssh_tunnel()
+                    elif slot_id == "self_hosted" and slot.submode == "cloudflare_token" and ssh_proc is None:
+                        self._stop_cf_named_supervisor()
                 self._log("public tunnel readiness probe pending [%s] for %s: %s", slot_id, clean_u, slot.probe_note)
 
         threading.Thread(
@@ -3355,37 +3386,70 @@ class StandaloneSupervisorLoop:
         except Exception:
             pass
 
-    def _stop_ssh_tunnel(self) -> None:
-        if self._ssh_proc is None and self._ssh_job is None and self._active_ssh_sig is None:
-            return
-        proc = self._ssh_proc
-        self._ssh_proc = None
-        self._active_ssh_sig = None
+    def _reset_ssh_retry(self) -> None:
+        self._ssh_retry_not_before = 0.0
+        self._ssh_failure_count = 0
+        self._ssh_forward_failures = 0
+
+    def _stop_ssh_tunnel(self, *, keep_retry: bool = False) -> None:
+        # Only the supervisor thread owns Popen; a probe may request a restart, never kill a replacement.
+        with self._status_io_lock:
+            proc, self._ssh_proc = self._ssh_proc, None
+            self._ssh_heal_requested = False
+            if proc is not None or self._active_ssh_sig is not None:
+                slot = self._gateway_slots["self_hosted"]
+                slot.ready = False
+                slot.pid = None
+                slot.ready_url = slot.probing_url = slot.probe_note = ""
+                slot.next_reprobe_mono = 0.0
+                slot.consecutive_failures = 0
+                slot.last_disconnect_reason_zh = slot.last_error = ""
+            if not keep_retry:
+                self._active_ssh_sig = None
+                self._reset_ssh_retry()
+
         if proc is not None:
-            pid = getattr(proc, "pid", None)
             if proc.poll() is None:
-                if isinstance(pid, int) and pid > 0:
-                    terminate_verified_pid_tree(pid, expected_create_token=None)
-                if proc.poll() is None:
-                    try:
-                        proc.terminate()
-                    except Exception:
-                        pass
-                try:
-                    proc.wait(timeout=2.0)
-                except Exception:
-                    pass
-            else:
-                try:
-                    proc.wait(timeout=0.2)
-                except Exception:
-                    pass
-        if self._ssh_job is not None:
+                # Give OpenSSH a chance to send disconnect and release the remote listener.
+                with contextlib.suppress(OSError):
+                    proc.terminate()
             try:
+                proc.wait(timeout=3.0)
+            except (subprocess.TimeoutExpired, OSError):
+                if proc.poll() is None:
+                    with contextlib.suppress(OSError):
+                        proc.kill()
+                with contextlib.suppress(subprocess.TimeoutExpired, OSError):
+                    proc.wait(timeout=2.0)
+        if self._ssh_job is not None:
+            with contextlib.suppress(Exception):
                 self._ssh_job.close()
-            except Exception:
-                pass
             self._ssh_job = None
+        if proc is not None and proc.poll() is None:
+            self._ssh_retiring = proc
+            self._log("Previous SSH process has not exited; holding off on replacement", error=True)
+        if self._vps_ingress_shim is not None:
+            with contextlib.suppress(OSError):
+                self._vps_ingress_shim.stop()
+            self._vps_ingress_shim = None
+
+    def _record_ssh_failure(self, slot: GatewaySlotRuntime, error: str, *, write_status: bool) -> None:
+        self._stop_ssh_tunnel(keep_retry=True)
+        forward_failed = _tunnels_mod.is_vps_remote_forward_failure(error)
+        self._ssh_failure_count += 1
+        self._ssh_forward_failures = self._ssh_forward_failures + 1 if forward_failed else 0
+        delay = _tunnels_mod.vps_ssh_retry_delay(self._ssh_failure_count, forward_failed=forward_failed)
+        self._ssh_retry_not_before = time.monotonic() + delay
+        if forward_failed:
+            error = _tunnels_mod.vps_forward_failure_hint(self.vps_remote_port, self._ssh_forward_failures)
+        slot.state = "error"
+        slot.consecutive_failures = self._ssh_failure_count
+        slot.last_disconnect_reason_zh = error
+        slot.last_error = f"vps tunnel error: 第 {self._ssh_failure_count} 次失败，约 {delay:.0f} 秒后重试。{error}"
+        self._log("%s", slot.last_error, error=True)
+        if write_status:
+            self._recompute_aggregated_gateway_state()
+            self._write_daemon_status(state_label="running", last_error=self._last_tunnel_error)
 
     @staticmethod
     def _extract_ssh_log_error(ssh_log: Path, start_offset: int, exit_code: Optional[int]) -> str:
@@ -3393,11 +3457,14 @@ class StandaloneSupervisorLoop:
             try:
                 with ssh_log.open("rb") as fh:
                     size = ssh_log.stat().st_size
-                    seek_pos = max(0, min(int(start_offset), size))
+                    seek_pos = int(start_offset) if 0 <= start_offset <= size else 0
                     if size - seek_pos > 8192:
                         seek_pos = size - 8192
                     fh.seek(seek_pos)
-                    chunk = fh.read().decode("utf-8", errors="replace")
+                    chunk = fh.read(8192).decode("utf-8", errors="replace")
+                # Check this attempt before truncating the display tail; later cleanup messages can hide the cause.
+                if _tunnels_mod.is_vps_remote_forward_failure(chunk):
+                    return "remote port forwarding failed"
                 lines = [ln.strip() for ln in chunk.splitlines() if ln.strip()]
                 if lines:
                     return " | ".join(lines[-2:])[:280]
@@ -4247,7 +4314,6 @@ class StandaloneSupervisorLoop:
             self._stop_ssh_tunnel()
             self._cf_named_retry_not_before = 0.0
             self._vps_wss_retry_not_before = 0.0
-            self._ssh_retry_not_before = 0.0
             slot.reset_disabled(submode=submode)
             return
 
@@ -4263,7 +4329,6 @@ class StandaloneSupervisorLoop:
             self._vps_wss_retry_not_before = 0.0
         if submode != "vps":
             self._stop_ssh_tunnel()
-            self._ssh_retry_not_before = 0.0
 
         cfg_pub_raw = str(doc.get("public_base") or doc.get("public_base_url") or "").strip().rstrip("/")
         cfg_pub_non_temp = (
@@ -4383,7 +4448,6 @@ class StandaloneSupervisorLoop:
 
             if has_wss_cfg and (submode == "vps_hub" or (eff_vps_hub_u and raw_vps_node_sec)):
                 self._stop_ssh_tunnel()
-                self._ssh_retry_not_before = 0.0
                 slot.effective_mode = "vps_hub" if submode == "vps_hub" else "vps"
 
                 if not eff_vps_hub_u or not _is_allowed_wss_gateway_url(eff_vps_hub_u) or not raw_vps_node_sec:
@@ -4531,10 +4595,9 @@ class StandaloneSupervisorLoop:
                 return
 
             want_ssh_sig = (self.vps_ssh, int(self.vps_remote_port), int(self.vps_ssh_port), self.vps_identity_file)
-            if self._ssh_proc is not None and self._active_ssh_sig != want_ssh_sig:
-                self._log("VPS SSH config changed (%s -> %s); restarting reverse tunnel", self._active_ssh_sig, want_ssh_sig)
+            if self._active_ssh_sig is not None and self._active_ssh_sig != want_ssh_sig:
+                self._log("VPS SSH config changed; restarting reverse tunnel")
                 self._stop_ssh_tunnel()
-                self._ssh_retry_not_before = 0.0
             had_live_ssh = self._ssh_proc is not None and self._ssh_proc.poll() is None
             self._ensure_vps_ssh_alive(slot, write_status=False)
             if (
@@ -4650,7 +4713,6 @@ class StandaloneSupervisorLoop:
                 self._stop_ssh_tunnel()
                 self._cf_named_retry_not_before = 0.0
                 self._vps_wss_retry_not_before = 0.0
-                self._ssh_retry_not_before = 0.0
 
     def _sync_all_gateways_from_cfg(self, *, initial: bool = False) -> None:
         doc = self._read_cfg_doc()
@@ -4706,61 +4768,65 @@ class StandaloneSupervisorLoop:
             or self._vps_wss_supervisor is not None
         ):
             return
+        if self._ssh_retiring is not None:
+            if self._ssh_retiring.poll() is None:
+                sh_slot.state = "error"
+                sh_slot.last_error = "vps tunnel error: 正在等待本机旧 SSH 进程退出，暂不重复启动。"
+                return
+            self._ssh_retiring = None
+
         logs_dir = self.state_root / "logs"
-        logs_dir.mkdir(parents=True, exist_ok=True)
         ssh_log = logs_dir / (f"vps_ssh_{self.prefix}.log" if self.prefix != "pc" else "vps_ssh.log")
+
+        def _exited(rc: int) -> None:
+            error = self._extract_ssh_log_error(ssh_log, self._ssh_log_offset, rc)
+            self._record_ssh_failure(
+                sh_slot, f"SSH 反向隧道连接断开或握手失败 ({error})", write_status=write_status,
+            )
 
         if self._ssh_proc is not None:
             rc_existing = self._ssh_proc.poll()
-            if rc_existing is None:
+            if rc_existing is not None:
+                _exited(rc_existing)
+            elif self._ssh_heal_requested:
+                self._record_ssh_failure(sh_slot, "SSH 隧道连续未通过公网检查。", write_status=write_status)
+            else:
                 sh_slot.pid = int(self._ssh_proc.pid)
-                return
-            err_tail = self._extract_ssh_log_error(ssh_log, self._ssh_log_offset, rc_existing)
-            self._stop_ssh_tunnel()
-            self._ssh_retry_not_before = time.monotonic() + 5.0
-            sh_slot.ready = False
-            sh_slot.ready_url = ""
-            sh_slot.state = "error"
-            sh_slot.last_error = f"vps tunnel error: SSH 反向隧道连接断开或握手失败 ({err_tail})"
-            self._log("VPS SSH reverse tunnel exited (rc=%s): %s", rc_existing, err_tail, error=True)
-            if write_status:
-                self._recompute_aggregated_gateway_state()
-                self._write_daemon_status(state_label="running", last_error=self._last_tunnel_error)
+                # With no HTTPS probe target, require sustained uptime, not just the 350 ms spawn check.
+                if not sh_slot.public_url.startswith("https://") and time.monotonic() - self._ssh_started_mono >= 30.0:
+                    self._reset_ssh_retry()
             return
 
         if time.monotonic() < self._ssh_retry_not_before:
             return
 
+        self._active_ssh_sig = (self.vps_ssh, int(self.vps_remote_port), int(self.vps_ssh_port), self.vps_identity_file)
+        # Do not inherit a ready URL or in-flight probe from a different transport on the same domain.
+        sh_slot.ready = False
+        sh_slot.ready_url = sh_slot.probing_url = sh_slot.probe_note = ""
+        sh_slot.next_reprobe_mono = 0.0
         ssh_bin = shutil.which("ssh")
         if not ssh_bin:
-            self._ssh_retry_not_before = time.monotonic() + 10.0
-            sh_slot.ready = False
-            sh_slot.state = "error"
-            sh_slot.last_error = "vps tunnel error: 未检测到系统 ssh 客户端，请先安装 OpenSSH Client。"
-            self._log("ssh binary not found on PATH; cannot start --mode vps reverse tunnel", error=True)
-            if write_status:
-                self._recompute_aggregated_gateway_state()
-                self._write_daemon_status(state_label="running", last_error=self._last_tunnel_error)
+            self._record_ssh_failure(sh_slot, "未检测到系统 ssh 客户端，请先安装 OpenSSH Client。", write_status=write_status)
             return
-        if self._ssh_job is not None:
-            self._ssh_job.close()
-            self._ssh_job = None
-        if self._vps_ingress_shim is None:
-            self._vps_ingress_shim = _LocalTunnelIngressShim(
-                self.port,
-                public_host_getter=lambda: self.public_url,
-            )
-        vps_forward_port = self._vps_ingress_shim.start()
-        cmd = build_vps_ssh_reverse_tunnel_cmd(
-            self.vps_ssh,
-            self.vps_remote_port,
-            vps_forward_port,
-            ssh_port=self.vps_ssh_port,
-            identity_file=self.vps_identity_file,
-            ssh_bin=ssh_bin,
-        )
-        self._ssh_log_offset = ssh_log.stat().st_size if ssh_log.is_file() else 0
         try:
+            logs_dir.mkdir(parents=True, exist_ok=True)
+            if self._vps_ingress_shim is None:
+                self._vps_ingress_shim = _LocalTunnelIngressShim(
+                    self.port,
+                    public_host_getter=lambda: self.public_url,
+                )
+            vps_forward_port = self._vps_ingress_shim.start()
+            cmd = build_vps_ssh_reverse_tunnel_cmd(
+                self.vps_ssh,
+                self.vps_remote_port,
+                vps_forward_port,
+                ssh_port=self.vps_ssh_port,
+                identity_file=self.vps_identity_file,
+                ssh_bin=ssh_bin,
+            )
+            _tunnels_mod._rotate_tunnel_log_if_needed(ssh_log)
+            self._ssh_log_offset = ssh_log.stat().st_size if ssh_log.is_file() else 0
             with ssh_log.open("a", encoding="utf-8", errors="replace") as lf:
                 self._ssh_proc = subprocess.Popen(
                     cmd,
@@ -4771,40 +4837,27 @@ class StandaloneSupervisorLoop:
                     creationflags=_popen_flags(),
                 )
         except Exception as exc:
-            self._ssh_proc = None
-            self._ssh_retry_not_before = time.monotonic() + 5.0
-            sh_slot.ready = False
-            sh_slot.state = "error"
-            sh_slot.last_error = f"vps tunnel error: 无法拉起 ssh 进程 ({exc})"
-            if write_status:
-                self._recompute_aggregated_gateway_state()
-                self._write_daemon_status(state_label="running", last_error=self._last_tunnel_error)
+            self._record_ssh_failure(sh_slot, f"无法拉起 ssh 进程 ({type(exc).__name__})", write_status=write_status)
             return
 
+        self._ssh_started_mono = time.monotonic()
         self._ssh_job = OwnedJobHandle(assign_win32_job_kill_on_close(int(self._ssh_proc.pid), max_mem_mb=0))
-        self._active_ssh_sig = (self.vps_ssh, int(self.vps_remote_port), int(self.vps_ssh_port), self.vps_identity_file)
         sh_slot.pid = int(self._ssh_proc.pid)
-        self._log("spawned VPS SSH reverse tunnel pid=%s target=%s remote_port=%s", self._ssh_proc.pid, self.vps_ssh, self.vps_remote_port)
+        self._log("spawned VPS SSH reverse tunnel pid=%s remote_port=%s", self._ssh_proc.pid, self.vps_remote_port)
 
-        handshake_deadline = time.monotonic() + 0.35
+        handshake_deadline = self._ssh_started_mono + 0.35
         while time.monotonic() < handshake_deadline:
             rc_early = self._ssh_proc.poll()
             if rc_early is not None:
-                err_tail = self._extract_ssh_log_error(ssh_log, self._ssh_log_offset, rc_early)
-                self._stop_ssh_tunnel()
-                self._ssh_retry_not_before = time.monotonic() + 5.0
-                sh_slot.ready = False
-                sh_slot.state = "error"
-                sh_slot.last_error = f"vps tunnel error: SSH 反向隧道握手失败 ({err_tail})"
-                self._log("VPS SSH handshake failed immediately (rc=%s): %s", rc_early, err_tail, error=True)
-                if write_status:
-                    self._recompute_aggregated_gateway_state()
-                    self._write_daemon_status(state_label="running", last_error=self._last_tunnel_error)
+                _exited(rc_early)
                 return
             time.sleep(0.05)
 
+        # HTTP probe failures are independent from SSH retry history (reset only on verified readiness).
+        sh_slot.consecutive_failures = 0
         sh_slot.last_error = ""
-        sh_slot.state = "ready" if sh_slot.ready else "connecting"
+        sh_slot.last_disconnect_reason_zh = ""
+        sh_slot.state = "connecting"
         if write_status:
             self._recompute_aggregated_gateway_state()
             self._write_daemon_status(state_label="running")

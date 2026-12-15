@@ -54,6 +54,7 @@ Ideal for users with a Linux cloud server (VPS) or custom domain, combining two 
      ```
    - `vps` / `custom` (`reverse_proxy`): Use `--mode vps` for OpenSSH `SSHv2` reverse port forwarding, or `--mode custom` when public **`HTTPS / TLS 1.2/1.3`** terminates at your self-controlled Caddy / Nginx reverse proxy (or passes through FRP TLS SNI, with local `GatewayContextASGI` enforcing the trusted `Host` allowlist and returning HTTP `421` for unknown hosts; all modes block `/studio` and enforce **`OAuth 2.1 + PKCE (SHA-256)`** + [RFC 8707](https://datatracker.ietf.org/doc/html/rfc8707)):
      ```bash
+     # Ask the VPS admin to set ClientAliveInterval 15 and ClientAliveCountMax 3 for the tunnel user (troubleshooting guide, §3).
      cosmos-mcp start --mode vps --vps-ssh user@vps.example.com --vps-remote-port 18096 --public-url https://mcp.example.com --autostart
      cosmos-mcp start --mode custom --public-url https://mcp.example.com --workspace D:\Projects\my-app
      ```

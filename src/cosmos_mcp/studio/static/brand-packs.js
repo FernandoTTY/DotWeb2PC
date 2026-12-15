@@ -9,18 +9,15 @@
     pose: "webai2pc_ip_pose"
   };
 
-  var GEMINI_SPARKLE_PATH =
-    "M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81";
-
   var OPENAI_BLOSSOM_PATH =
     "M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z";
 
   var STYLE_PACKS = [
     {
       id: "warm-paper",
-      name: "暖纸松林",
-      desc: "温润档案纸底配松林绿与暖琥珀桥接",
-      swatches: ["#F7F6F2", "#1F6E58", "#E9A820"]
+      name: "雾蓝玻璃",
+      desc: "雾蓝与银灰玻璃，搭配海蓝色重点提示",
+      swatches: ["#E2EBF4", "#165EA9", "#8DC5FF"]
     },
     {
       id: "obsidian-emerald",
@@ -45,7 +42,7 @@
   var BUILTIN_STYLE_TOKENS = {
     "warm-paper": {
       light: {
-        "--bg": "#F7F6F2",
+        "--bg": "#E2EBF4",
         "--surface": "#FFFFFF",
         "--surface-glass": "rgba(247, 246, 242, 0.90)",
         "--surface-alt": "#FAF9F5",
@@ -56,16 +53,16 @@
         "--segmented-track": "#EAE6DC",
         "--border": "#E2DFD5",
         "--border-strong": "#CFCBC0",
-        "--text": "#14181F",
-        "--text-secondary": "#3E4552",
-        "--muted": "#5F6775",
-        "--primary": "#1F6E58",
-        "--primary-hover": "#175644",
+        "--text": "#152236",
+        "--text-secondary": "#354A61",
+        "--muted": "#53657B",
+        "--primary": "#165EA9",
+        "--primary-hover": "#0A4C94",
         "--on-primary": "#FFFFFF",
-        "--link-accent": "#1F6E58",
-        "--primary-soft": "rgba(31, 110, 88, 0.09)",
-        "--primary-ring": "rgba(31, 110, 88, 0.20)",
-        "--brand": "#1F6E58",
+        "--link-accent": "#15599E",
+        "--primary-soft": "rgba(18, 103, 192, 0.09)",
+        "--primary-ring": "rgba(18, 103, 192, 0.25)",
+        "--brand": "#165EA9",
         "--accent-bridge": "#E9A820",
         "--bridge-amber": "#E9A820",
         "--bridge-amber-soft": "rgba(233, 168, 32, 0.15)",
@@ -76,7 +73,7 @@
         "--term-fg": "#F0F6FC"
       },
       dark: {
-        "--bg": "#0E1116",
+        "--bg": "#0F1723",
         "--surface": "#161B22",
         "--surface-glass": "rgba(14, 17, 22, 0.90)",
         "--surface-alt": "#1C2129",
@@ -87,16 +84,16 @@
         "--segmented-track": "#0B0E13",
         "--border": "#262C36",
         "--border-strong": "#363E4B",
-        "--text": "#F0F6FC",
-        "--text-secondary": "#C9D1D9",
-        "--muted": "#8B949E",
-        "--primary": "#34A080",
-        "--primary-hover": "#42B493",
-        "--on-primary": "#041510",
-        "--link-accent": "#3FB693",
-        "--primary-soft": "rgba(52, 160, 128, 0.14)",
-        "--primary-ring": "rgba(52, 160, 128, 0.28)",
-        "--brand": "#34A080",
+        "--text": "#EFF5FB",
+        "--text-secondary": "#CFDAEA",
+        "--muted": "#B0BFD2",
+        "--primary": "#8DC5FF",
+        "--primary-hover": "#B7DAFF",
+        "--on-primary": "#092448",
+        "--link-accent": "#9ACAEE",
+        "--primary-soft": "rgba(110, 177, 255, 0.16)",
+        "--primary-ring": "rgba(117, 187, 255, 0.30)",
+        "--brand": "#8DC5FF",
         "--accent-bridge": "#F4BE4F",
         "--bridge-amber": "#F4BE4F",
         "--bridge-amber-soft": "rgba(244, 190, 79, 0.16)",
@@ -490,13 +487,15 @@
         "position:absolute;top:calc(100% + 7px);right:0;z-index:1200;" +
         "width:336px;max-width:calc(100vw - 24px);padding:12px;" +
         "border-radius:12px;border:1px solid var(--border-strong,#CFCBC0);" +
-        "background:var(--modal-surface,var(--surface,#FFFFFF));color:var(--text,#14181F);" +
-        "box-shadow:0 10px 30px rgba(15,20,28,0.16),0 1px 3px rgba(15,20,28,0.08);" +
+        "background:var(--lg-floating,var(--surface,#FFFFFF));" +
+        "background:color-mix(in srgb,var(--lg-floating,var(--surface)) 25%,var(--surface));color:var(--text,#14181F);" +
+        "-webkit-backdrop-filter:var(--lg-filter,none);backdrop-filter:var(--lg-filter,none);" +
+        "box-shadow:var(--lg-depth,0 10px 30px rgba(15,20,28,0.16));" +
         "display:none;flex-direction:column;gap:10px;text-align:left;" +
       "}" +
       ".w2p-sw-popover.open{display:flex;}" +
       ".w2p-sw-sec-hd{display:flex;align-items:center;justify-content:space-between;font-size:11.5px;font-weight:700;color:var(--muted,#5F6775);margin-bottom:5px;}" +
-      ".w2p-sw-seg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;background:var(--segmented-track,#EAE6DC);padding:3px;border-radius:8px;}" +
+      ".w2p-sw-seg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;background:var(--lg-rail,var(--segmented-track,#EAE6DC));padding:3px;border-radius:8px;}" +
       ".w2p-sw-seg4{grid-template-columns:repeat(4,minmax(0,1fr));}" +
       ".w2p-sw-seg-btn{" +
         "border:none;border-radius:6px;padding:5px 4px;background:transparent;" +
@@ -509,7 +508,7 @@
       ".w2p-sw-card{" +
         "display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:7px 8px;" +
         "border-radius:8px;border:1px solid var(--border,#E2DFD5);" +
-        "background:var(--surface-alt,var(--surface,#FFFFFF));color:var(--text,#14181F);" +
+        "background:var(--lg-sheet,var(--surface-alt,var(--surface,#FFFFFF)));color:var(--text,#14181F);" +
         "cursor:pointer;text-align:left;transition:border-color 120ms ease,background-color 120ms ease;" +
       "}" +
       ".w2p-sw-card:hover{border-color:var(--brand,#1F6E58);}" +
@@ -594,14 +593,13 @@
   }
 
   // --- SVG Primitive Helpers ---
-  function renderGeminiStar(cx, cy, radius, fill) {
-    var s = (radius * 2) / 24;
-    var tx = (cx - radius).toFixed(2);
-    var ty = (cy - radius).toFixed(2);
+  function renderDot(cx, cy, radius) {
     return (
-      '<g transform="translate(' + tx + " " + ty + ") scale(" + s.toFixed(3) + ')">' +
-        '<path d="' + GEMINI_SPARKLE_PATH + '" fill="' + (fill || "#3B82F6") + '"/>' +
-      "</g>"
+      '<g transform="translate(' + cx + ' ' + cy + ') scale(' + radius + ')">' +
+        '<circle r="1" fill="var(--link-accent, #165EA9)"/>' +
+        '<circle r=".63" fill="#A4EEFF"/>' +
+        '<circle cx="-.15" cy="-.21" r=".28" fill="#F3FFFE"/>' +
+      '</g>'
     );
   }
 
@@ -639,11 +637,8 @@
     var y = yPos || 324;
     return (
       '<text x="290" y="' + y + '" text-anchor="middle" fill="var(--text, #14181F)" ' +
-        'font-family="\'Inter\', \'Geist\', \'SF Pro Display\', \'Segoe UI\', system-ui, sans-serif" ' +
-        'font-size="88" font-weight="700" letter-spacing="-2.2">' +
-        'Web<tspan dx="-1">A</tspan><tspan dx="-1.5">I</tspan>' +
-        '<tspan fill="var(--accent-bridge, #E9A820)" font-weight="800" dx="0.5">2</tspan>' +
-        '<tspan dx="0.5">P</tspan><tspan dx="-1">C</tspan>' +
+        'font-family="-apple-system, BlinkMacSystemFont, SF Pro Display, system-ui, sans-serif" ' +
+        'font-size="84" font-weight="600" letter-spacing="-2.2">DotWeb2PC' +
       "</text>"
     );
   }
@@ -730,7 +725,7 @@
       '<g mask="url(#' + orbitMaskId + ')">' +
         '<path d="M84 23.5 A40 15.5 -21 0 1 9 48.5" stroke="var(--ip-ring, #94A3B8)" stroke-width="3.1" stroke-linecap="round" fill="none"/>' +
       "</g>" +
-      renderGeminiStar(15.5, 19.5, 9.2, "#3B82F6") +
+      renderDot(15.5, 19.5, 9.2) +
       (useDetailedBlossom ? renderFullOpenAiBlossom(78, 24, 9.2, "#10A37F") : renderCompactGptKnot(78, 24, 8.6, "#10A37F"))
     );
   }
@@ -822,7 +817,7 @@
       '<g mask="url(#' + orbM + ')">' +
         '<path d="M53 16 A26 10 -22 0 1 5 36" stroke="var(--ip-ring, #94A3B8)" stroke-width="2.4" stroke-linecap="round" fill="none"/>' +
       "</g>" +
-      renderGeminiStar(11, 13, 6.2, "#3B82F6") +
+      renderDot(11, 13, 6.2) +
       renderCompactGptKnot(49, 17, 5.8, "#10A37F") +
       '<rect x="33.5" y="35.5" width="24.5" height="20" rx="6" fill="var(--term-bg, #14181F)" stroke="var(--surface, #FFFFFF)" stroke-width="2"/>' +
       '<path d="M39.5 42L44.5 45.8L39.5 49.6" stroke="#FFFFFF" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>' +
@@ -864,7 +859,7 @@
           '<path d="M 42,0 A 42,15 0 0,1 -42,0" stroke="var(--brand, #1F6E58)" stroke-width="3.2" stroke-linecap="round" fill="none"/>' +
         "</g>" +
       "</g>" +
-      renderGeminiStar(60, 11, 7.2, "#3B82F6") +
+      renderDot(60, 11, 7.2) +
       renderFullOpenAiBlossom(33, 58, 7.8, "#10A37F") +
       '<g stroke="var(--brand, #1F6E58)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" fill="none">' +
         '<line x1="85" y1="36" x2="108" y2="36"/>' +
@@ -910,12 +905,12 @@
           '<path d="M 27,0 A 27,9.8 0 0,1 -27,0" stroke="var(--brand, #1F6E58)" stroke-width="2.4" stroke-linecap="round" fill="none"/>' +
         "</g>" +
       "</g>" +
-      renderGeminiStar(42.5, 13, 5.2, "#3B82F6") +
+      renderDot(42.5, 13, 5.2) +
       renderFullOpenAiBlossom(24, 49.5, 5.4, "#10A37F")
     );
   }
 
-  // --- Pack 3: obsidian-peel (Web AI Corner Peel Revealing Terminal) ---
+  // --- Pack 3: obsidian-peel (DotWeb2PC Corner Peel Revealing Terminal) ---
   function renderObsidianPeelCard(x, y, size, uid) {
     var clipCard = uid + "-peel-card";
     var clipWeb = uid + "-peel-web";
@@ -928,8 +923,8 @@
           '<clipPath id="' + clipWeb + '"><path d="M 0,0 L 172,0 L 172,26 C 152,46 70,128 28,172 L 0,172 Z"/></clipPath>' +
           '<linearGradient id="' + gradCurl + '" x1="32" y1="154" x2="168" y2="20" gradientUnits="userSpaceOnUse">' +
             '<stop offset="0%" stop-color="var(--brand, #1F6E58)"/>' +
-            '<stop offset="55%" stop-color="#14F1B2"/>' +
-            '<stop offset="100%" stop-color="#A7F3D0"/>' +
+            '<stop offset="55%" stop-color="#7BB4DE"/>' +
+            '<stop offset="100%" stop-color="#D8EBF9"/>' +
           "</linearGradient>" +
         "</defs>" +
         '<g clip-path="url(#' + clipCard + ')">' +
@@ -943,7 +938,7 @@
             '<circle cx="48" cy="21" r="6.2" fill="#94A3B8"/>' +
             '<circle cx="68" cy="21" r="6.2" fill="#CBD5E1"/>' +
             '<rect x="16" y="50" width="96" height="56" rx="14" fill="#DCE7F5" opacity="0.85"/>' +
-            renderGeminiStar(42, 78, 14, "#2563EB") +
+            renderDot(42, 78, 14) +
             renderFullOpenAiBlossom(82, 78, 14, "#059669") +
           "</g>" +
           '<path d="M 26,172 C 68,128 150,46 172,24 L 172,40 C 146,62 72,136 40,172 Z" fill="#000000" opacity="0.35"/>' +
@@ -1022,7 +1017,7 @@
     var eyeRightRx = isLeft ? "1.4" : "2.0";
     return (
       '<rect x="1" y="1" width="30" height="30" rx="7.5" fill="#132A23" stroke="var(--brand, #2B8A6E)" stroke-width="1.2"/>' +
-      renderGeminiStar(6.2, 6.2, 3.8, "#3B82F6") +
+      renderDot(6.2, 6.2, 3.8) +
       '<rect x="2.2" y="12.2" width="2.8" height="5.4" rx="1.4" fill="var(--accent-bridge, #E9A820)"/>' +
       '<rect x="4.2" y="8" width="16.5" height="13.5" rx="4.8" fill="var(--brand, #1F6E58)"/>' +
       '<rect x="7.4" y="10.2" width="11.8" height="9.2" rx="3" fill="rgba(8, 18, 15, 0.45)"/>' +
@@ -1317,7 +1312,7 @@
 
     return {
       schemaVersion: "1.0",
-      product: "WebAI2PC",
+      product: "DotWeb2PC",
       stylePack: {
         id: styleEntry.id,
         name: styleEntry.name,
@@ -1339,7 +1334,7 @@
           ipEye: lightTokens["--ip-eye"],
           terminalBg: lightTokens["--term-bg"],
           terminalFg: lightTokens["--term-fg"],
-          hostGemini: "#3B82F6",
+          hostDot: lightTokens["--link-accent"],
           hostChatGPT: "#10A37F"
         },
         dark: {
@@ -1355,7 +1350,7 @@
           ipEye: darkTokens["--ip-eye"],
           terminalBg: darkTokens["--term-bg"],
           terminalFg: darkTokens["--term-fg"],
-          hostGemini: "#3B82F6",
+          hostDot: darkTokens["--link-accent"],
           hostChatGPT: "#10A37F"
         }
       },
@@ -1436,6 +1431,10 @@
 
     document.addEventListener("click", function (ev) {
       if (!activePopoverCloseFn) return;
+      // A selection re-renders the menu before this event bubbles to document.
+      if (ev.composedPath && ev.composedPath().some(function (node) {
+        return node.classList && node.classList.contains("w2p-sw-wrap");
+      })) return;
       var target = ev.target;
       if (target && target.closest && target.closest(".w2p-sw-wrap")) return;
       activePopoverCloseFn(false);
@@ -1512,7 +1511,7 @@
 
     var trigger = document.createElement("button");
     trigger.type = "button";
-    trigger.className = "w2p-sw-trigger";
+    trigger.className = "w2p-sw-trigger btn btn-sm";
     trigger.setAttribute("aria-haspopup", "dialog");
     trigger.setAttribute("aria-expanded", "false");
     trigger.title = options.title || "切换外观风格、IP 图标包与转向姿态";
@@ -1554,7 +1553,7 @@
     function renderTriggerContents() {
       var curStyle = findById(STYLE_PACKS, state.stylePack) || STYLE_PACKS[0];
       var sw = curStyle.swatches || ["#F7F6F2", "#1F6E58", "#E9A820"];
-      var labelText = options.compactLabel ? "外观" : ("外观 · " + curStyle.name);
+      var labelText = options.compactLabel || host.hasAttribute("data-appearance-compact") ? "外观" : ("外观 · " + curStyle.name);
       trigger.innerHTML =
         '<span class="w2p-sw-dots" aria-hidden="true">' +
           '<span class="w2p-sw-dot" style="background:' + escapeAttr(sw[1]) + '"></span>' +
@@ -1764,14 +1763,14 @@
     init: init
   };
 
-  global.WebAI2PCBrand = api;
+  global.DotWeb2PCBrand = global.WebAI2PCBrand = api;
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
   }
 })(typeof window !== "undefined" ? window : globalThis);
 
 /* ==========================================================================
-   WebAI2PC Shared Bilingual i18n Engine (ZH / EN)
+   DotWeb2PC Shared Bilingual i18n Engine (ZH / EN)
    Default: "zh" (preserves canonical Chinese DOM verbatim)
    Toggle:  #lang-toggle-btn in top header (persisted in localStorage)
    ========================================================================== */
@@ -1781,9 +1780,8 @@
 
   var STORAGE_KEY = "webai2pc_lang";
   var ZH_TO_EN = {
-    "WebAI2PC · 本地控制台": "WebAI2PC · Local Console",
-    "WebAI2PC · 交互式使用教程": "WebAI2PC · Interactive Guides",
-    "· 交互式使用教程": "· Interactive Guides",
+    "DotWeb2PC · 本地控制台": "DotWeb2PC · Local Console",
+    "DotWeb2PC · ChatGPT Dot Work 实战指南": "DotWeb2PC · ChatGPT Dot Work Guide",
     "在线": "Online",
     "离线": "Offline",
     "连接中": "Connecting",
@@ -1810,32 +1808,15 @@
     "本机直连已自动授权": "Local loopback auto-authorized",
     "解锁会话": "Unlock Session",
     "复制 /mcp 地址": "Copy /mcp URL",
-    "网页版 Gemini": "Web Gemini",
     "网页版 ChatGPT": "Web ChatGPT",
     "已连": "Connected",
     "复制连接地址": "Copy MCP URL",
-    "复制 Gemini 连接地址": "Copy Gemini MCP URL",
     "复制 ChatGPT 连接地址": "Copy ChatGPT MCP URL",
     "已复制": "Copied",
     "详情与配对 ▾": "Details & Pairing ▾",
     "收起详情 ▴": "Hide Details ▴",
     "接入向导": "Setup Wizard",
     "首次接入向导": "Quick Setup",
-    "3 步连上你的网页端 AI": "Connect Your Web AI in 3 Steps",
-    "语言、平台与资源": "Preferences & Assets",
-    "生成网址并授权": "Generate URL & Connect",
-    "选目录与首句验证": "Folder & First Prompt",
-    "让 AI 带我配": "AI-Guided Setup",
-    "跳过向导 ×": "Skip ×",
-    "1. 界面语言": "1. Interface Language",
-    "2. 准备连接哪个网页 AI？": "2. Which Web AI are you connecting?",
-    "网页版 Google Gemini": "Web Google Gemini",
-    "支持桌面浏览器任务模式与同账号手机端 Gemini App 同步远控": "Works with desktop Gemini Task Mode and mobile Gemini App on the same account",
-    "装好后日常用普通 Chat 零智能体额度改代码，长任务用 Work": "Use regular Chat daily with zero agent quota cost, and Work for long tasks",
-    "账号类型：": "Account plan:",
-    "Team / Business / Edu（全功能）": "Team / Business / Edu (Full R/W)",
-    "个人 Plus / Pro（只读）": "Personal Plus / Pro (Read-Only)",
-    "3. 勾选你手头已有的资源（可不勾，直接免注册开箱用）": "3. Check any resources you already have (optional — works out-of-the-box without any)",
     "我有 Cloudflare 账号（或愿用 Google 快捷登录）": "I have a Cloudflare account (or can sign in with Google)",
     "粘贴一次令牌，3 秒自动部署免费专属网关（": "Paste a token once to deploy a free permanent gateway (",
     "），关机重启永不变址。": ") in 3s — URL never changes across reboots.",
@@ -1868,22 +1849,8 @@
     "保存并启用此域名": "Save & Enable Domain",
     "请先完成上方 Cloudflare 3 秒部署以生成固定网址…": "Complete the 3s Cloudflare deploy above to generate your fixed URL…",
     "请先完成上方云服务器或固定域名配置…": "Complete the VPS or custom domain setup above first…",
-    "复制地址并打开 Gemini 连接器": "Copy URL & Open Gemini Connectors",
     "复制地址并打开 ChatGPT 插件页": "Copy URL & Open ChatGPT Plugins",
     "仅复制地址": "Copy URL Only",
-    "在打开的 Gemini 页面点": "In Gemini Connectors, click",
-    "，名称填": ", set Name to",
-    "，粘贴上方地址（Client ID / Secret 留空）。": ", and paste the URL above (leave Client ID / Secret blank).",
-    "弹出确认页点绿色": "On the consent screen, click",
-    "「本机一键允许连接」": "\"Allow from This PC\"",
-    "（若用手机绑则核对配对码：": " (or verify code on mobile: ",
-    "），随后在连接器详情把": "), then set",
-    "设为": "to",
-    "在本机已登录的 ChatGPT 左侧点": "In ChatGPT on this PC, open",
-    "，粘贴上方地址并选": ", paste the URL above, choose",
-    "创建后点": "and click",
-    "跳转确认页直接点绿色": "On the consent screen, click",
-    "；若想让 ChatGPT Work 模式受控浏览器代填，也可点：": "; or let ChatGPT Work mode fill it for you:",
     "正在等待网页端完成授权连接（点完允许后此处会自动变绿打勾）…": "Waiting for web host authorization (auto-completes once you click Allow)…",
     "正在等待网页端完成授权连接（点完允许后此处会自动打勾）…": "Waiting for web host authorization (auto-completes once you click Allow)…",
     "← 上一步": "← Back",
@@ -1909,17 +1876,11 @@
     "一键开启默认连接网关": "Enable Default Gateway",
     "本机浏览器暂未直连 *.workers.dev（首次绑定提示）": "Local browser cannot reach *.workers.dev directly (first-time setup)",
     "若浏览器打开连接器授权页加载缓慢，可在代理软件临时切全局 10 秒完成绑定，或在设置页填写自定义域名。": "If the connector consent page loads slowly, switch your proxy to Global for 10s or configure a custom domain in Settings.",
-    "继续打开 Gemini": "Open Gemini Anyway",
     "自定义域名": "Custom Domain",
     "正在建立加密连接通道…": "Establishing encrypted tunnel…",
-    "打开 Gemini 连接器": "Open Gemini Connectors",
-    "Team / Business / Enterprise / Edu 工作区（全功能读写 · 装好后日常用 Chat 省额度，长任务用 Work）": "Team / Business / Enterprise / Edu Workspace (Full Read/Write · Use Chat daily to save quota, Work for long runs)",
-    "Team / Business / Enterprise / Edu 工作区（全功能读写 · Chat 与 Work 通用）": "Team / Business / Enterprise / Edu Workspace (Full Read/Write · Chat & Work)",
     "复制地址": "Copy URL",
     "复制给 Work 模式帮我连接": "Copy for ChatGPT Work Mode Setup",
     "复制给 ChatGPT 帮我连接": "Copy for ChatGPT Setup",
-    "个人 Plus / Pro 账号（只读连接 · 平台限制写工具时使用，装好后日常用 Chat 省额度）": "Personal Plus / Pro Account (Read-Only · Use when write tools are restricted)",
-    "个人 Plus / Pro 账号（只读连接 · 平台限制写工具时使用）": "Personal Plus / Pro Account (Read-Only · Use when write tools are restricted)",
     "复制只读": "Copy Read-Only",
     "首次绑定步骤与唤醒词": "First-Time Setup & Wake Words",
     "复制唤醒词": "Copy Wake Word",
@@ -2032,7 +1993,7 @@
     "当前正在使用此方式": "Currently Active",
     "已连通": "Connected",
     "配置 ▾": "Configure ▾",
-    "复制 Plus/Pro 只读": "Copy Plus/Pro Read-Only",
+    "复制只读地址": "Copy Read-Only URL",
     "复制此卡地址": "Copy Card URL",
     "使用一键上手模式": "Use Direct Tunnel",
     "改用临时快速通道": "Switch to Quick Tunnel",
@@ -2206,310 +2167,214 @@
     "安全回收箱为空。": "Trash is empty.",
     "暂无工具调用记录。": "No tool calls recorded yet.",
     "暂无已连接网页会话。": "No connected web sessions yet.",
-    "全部 6 大交互式实战教程": "All 6 Interactive Guides",
-    "快速接入与排障": "Quick Setup & Troubleshooting",
-    "工作区账号 Team / Business / Edu（读写全开）": "Workspace Team / Business / Edu (Full Read/Write)",
-    "个人 Plus / Pro 账号（只读查阅）": "Personal Plus / Pro Account (Read-Only)",
-    "不要把网址直接粘进浏览器地址栏。": "Do not open this URL in the browser address bar.",
-    "打开": "Open",
-    "（或左下角「Personal Intelligence → Connected Apps」），点右上角「+ Custom」，粘贴到「MCP Server URL」配置栏后点 Next。": " (or 'Personal Intelligence → Connected Apps' at bottom-left), click '+ Custom', paste into 'MCP Server URL', and click Next.",
-    "），再回到连接器页把 App actions 设为 Always allow。": " on mobile), then return to Connectors and set App actions to Always allow.",
-    "不要把": "Do not open the",
-    "地址直接粘进浏览器地址栏。": "URL in the browser address bar.",
-    "（或左下角「Personal Intelligence → Connected Apps」），点右上角「+ Custom」，把地址粘贴到「MCP Server URL」配置栏点 Next，确认页点「本机一键允许连接」并将 App actions 设为 Always allow，新建对话输入": " (or 'Personal Intelligence → Connected Apps' at bottom-left), click '+ Custom', paste into 'MCP Server URL' and click Next, approve on the consent screen, set App actions to Always allow, then start a new chat with",
-    "开始使用。": "to begin.",
-    "ChatGPT：": "ChatGPT:",
-    "打开左侧「Plugins → + → Add custom MCP server」，名称填": "Open 'Plugins → + → Add custom MCP server' on the left, set Name to",
-    "，粘贴对应地址并选 OAuth，创建后点「本机一键允许连接」并点击 Install（也可点上方「复制给 Work 模式帮我连接」代填）。装好后日常用 Chat 模式发": ", paste the URL with OAuth, click 'Allow from This PC' and Install (or use 'Copy for ChatGPT Work Mode Setup' above). Use Chat mode daily with",
-    "写代码不耗智能体额度，长任务用 Work 模式。": "for coding at zero agent quota cost, and Work mode for long tasks.",
-    "正在读取本机连接状态…": "Checking local connection status…",
-    "离线预览": "Offline Preview",
-    "待开启公网网关": "Gateway Off",
-    "待开启网关": "Gateway Off",
-    "本机真实地址": "Live Local URL",
-    "本机已启动 · 开启任一连接通道后自动填入真实网址": "Local service running · Enable any gateway to populate your live URL",
-    "离线预览模式 · 在本地控制台打开自动填入真实网址": "Offline preview · Open from your local console to load live URLs",
-    "尚未开启公网网关，当前显示示例地址。": "Public gateway is off. Showing sample URLs.",
-    "当前显示示例地址，在本地控制台打开即自动替换。": "Showing sample URLs. Open from your local console to auto-fill.",
-    "切换浅色与深色模式": "Toggle Light / Dark Mode",
-    "示例地址": "Sample URL",
-    "已自动填入当前电脑的连接地址，点击即可复制。": "Your computer's live MCP URLs are filled below — click to copy.",
-    "刷新本机地址": "Refresh URL",
-    "展开全部 6 章": "Show All 6 Guides",
-    "切回单章聚焦": "Single-Guide View",
-    "主连接地址 · Gemini / ChatGPT 工作区": "Primary URL · Gemini & ChatGPT Workspace",
-    "点击复制主连接地址": "Click to copy primary URL",
-    "只读地址 · ChatGPT 个人 Plus / Pro": "Read-Only URL · ChatGPT Personal Plus / Pro",
-    "点击复制只读地址": "Click to copy read-only URL",
-    "复制只读地址": "Copy Read-Only URL",
-    "搜索步骤或常见问题…": "Search steps or FAQs…",
-    "1. Gemini 接入": "1. Gemini Setup",
-    "2. ChatGPT 接入": "2. ChatGPT Setup",
-    "3. 通道选型": "3. Gateways",
-    "4. 常用指令": "4. Prompts",
-    "5. 权限与撤回": "5. Safety & Undo",
-    "6. 常见问题": "6. FAQ",
-    "完成进度": "Progress",
-    "勾选后自动保存": "Saved automatically",
+    // The six-step guide, its matching Studio controls and appearance popover.
+    "主控台": "Console",
+    "ChatGPT Dot Work 实战指南": "ChatGPT Dot Work Guide",
+    "前四步完成单号接入。需要多个 ChatGPT 账号轮换时看第 5 步，第 6 步按需调整模型与插件。": "Complete single-account setup in the first four steps. See Step 5 for multi-account rotation, and Step 6 to adjust models and plugin options.",
+    "打开接入向导": "Open Setup Wizard",
+    "操作进度": "Progress",
+    "生成提示词": "Build prompt",
+    "生成部署提示词": "Build deploy prompt",
+    "本地 Agent 配置": "Local Agent setup",
+    "ChatGPT Work 授权": "Authorize in Work",
+    "测试与首句验证": "Test & verify",
+    "多号池（可选）": "Account pool (optional)",
+    "模型与插件": "Models & plugin",
+    "仅保存在本机": "Saved locally",
     "重置": "Reset",
-    "搜索步骤或问题…": "Search guides…",
+    "第 1 步": "Step 1",
+    "在接入向导生成 Agent 部署提示词": "Generate the Agent deployment prompt in the Setup Wizard",
+    "打开主控台「接入向导」里的「懒人式 Agent 一键部署」步骤 1，按实际情况勾选并填写：": "Open “Setup Wizard” in the Console and fill in Step 1 of “One-Click Agent Deploy” based on your setup:",
+    "VPS 与域名": "VPS and domain",
+    "有云服务器（VPS）或自己的域名就勾选并填写；都没有也能用，会走内置 OpenSSH 网关（srv.us）或 Cloudflare Workers 网关。": "Check and fill in your VPS or domain if you have them. Neither is required—you can use the built-in OpenSSH gateway (srv.us) or Cloudflare Workers gateway.",
+    "开发环境与浏览器": "Harness and browser",
+    "开发环境选 Claude Code 或 Codex；Dot 自动化浏览器选内置浏览器（推荐）、Firefox、Chrome、Edge 或 Safari。": "Choose Claude Code or Codex as your harness, and the built-in browser (recommended), Firefox, Chrome, Edge, or Safari as the Dot automation browser.",
+    "工作目录": "Workspace folder",
+    "工作目录与认证": "Workspace and authentication",
+    "选择或填写本机工作目录（只写入提示词，不会改变「开放工作目录」里的权限）。默认用 OAuth，需要专用密钥时勾选「使用专用密钥（PAT）」，密钥只填在服务端的 Secrets 里，不要发进聊天。": "Choose or enter your local workspace folder (written only to the prompt; it does not change permissions in “Allowed Workspaces”). OAuth is the default. If you select “Use a dedicated token (PAT)”, enter it only in server-side Secrets, never in chat.",
+    "多号池选项（可选）": "Multi-account pool (optional)",
+    "需要多个 ChatGPT 账号轮换时，勾选「启用多号池（多个 ChatGPT 账号轮换）」并填写账号数量（2–10），提示词会自动带上号池配置步骤。": "To rotate across multiple ChatGPT accounts, check “Enable multi-account pool” and set the account count (2–10). The prompt will include pool setup steps.",
+    "点「生成 Agent 一键部署提示词」，核对内容后点「复制提示词」。": "Click “Generate Agent Deploy Prompt”, review the output, then click “Copy Prompt”.",
+    "还没有可用的网关地址？": "No gateway URL yet?",
+    "打开「连接与网关」": "Open Gateways",
+    "，确认所选通道已就绪。MCP Server URL 是插件的连接地址，不要在浏览器地址栏打开。": " and make sure your channel is ready. The MCP Server URL is for the plugin, not your browser’s address bar.",
+    "可用系统 OpenSSH 直连（srv.us），或使用已配置的 Cloudflare 网关（workers.dev）。直连使用本机 Ed25519 密钥和 SSHv2，加密算法可为 ChaCha20-Poly1305 或 AES-256-GCM。OAuth 授权使用 PKCE。": "Use system OpenSSH (srv.us) or a configured Cloudflare gateway (workers.dev). The direct channel uses a local Ed25519 key and SSHv2 with ChaCha20-Poly1305 or AES-256-GCM. OAuth uses PKCE.",
+    "已生成并复制部署提示词": "I generated and copied the deploy prompt",
+    "第 2 步": "Step 2",
+    "交给本地 Agent 完成环境配置": "Hand the prompt to your local Agent",
+    "把步骤 1 复制的提示词发给本地的 Claude Code 或 Codex。": "Send the prompt copied in Step 1 to your local Claude Code or Codex.",
+    "Agent 会同步配套文件（dotctl.py、浏览器适配说明、工作守则、Mac / Windows 工具链桥接脚本），准备 Dot 专用的自动化浏览器窗口，部署传话子代理并核验网关。": "The Agent syncs bundled files (dotctl.py, browser adapter guide, guidelines, and Mac/Windows toolchain bridges), prepares the dedicated Dot automation browser window, deploys the relay subagent, and verifies the gateway.",
+    "在 Agent 打开的「登录窗口」（不带调试端口）里登录 ChatGPT，并把你的 Dot 页面打开一次（新号先完成 Dot 起名引导）。这个窗口先别关，下一步要在里面授权插件。": "Sign in to ChatGPT in the “login window” the Agent opens (no debug port) and open your Dot page once (a new account first completes Dot’s naming step). Keep this window open: you will authorize the plugin in it next.",
+    "等待 Agent 核验完成，复制它最后给出的一段「连接指令」。": "Wait for the Agent to finish verification, then copy the connection instructions it outputs at the end.",
+    "本地 Agent 已完成配置并给出连接指令": "Local Agent finished setup and gave the connection instructions",
+    "第 3 步": "Step 3",
+    "在 ChatGPT Work 粘贴连接指令并授权插件": "Paste the connection instructions in ChatGPT Work and authorize",
+    "还在这个登录窗口里，在 ChatGPT Work（Dot）新建对话，亲自粘贴 Agent 给出的连接指令，输入 @ 并从列表选中 Plugin Creator 再发送，创建仅自己可用的 DotWeb2PC 插件（名称不要改，多号池每个号都用同一个名字）。": "In the same login window, start a new chat in ChatGPT Work (Dot), paste the Agent’s connection instructions yourself, type @ and pick Plugin Creator from the list, then send to create a private DotWeb2PC plugin (keep the name; with an account pool, every account uses the same name).",
+    "在授权页核对设备、域名和访问范围，确认无误后亲自授权并完成安装。": "Check the device, domain, and access scope on the consent screen, then authorize and finish installing the plugin yourself.",
+    "为什么不能在自动化窗口里授权，也不能让 Agent 代发？": "Why not authorize in the automation window or let the Agent send it?",
+    "自动化窗口带调试端口，Cloudflare 会一直验证，授权回调回不到 ChatGPT，插件不会真正连上；需要时先在号池点「关闭窗口」，再点「登录」重新打开登录窗口。": "The automation window has a debug port, so Cloudflare keeps challenging it and the authorization callback never reaches ChatGPT; the plugin is not really connected. If needed, click “Close Window” in the account pool, then “Login” to reopen the login window.",
+    "用自动化写入的「@Plugin Creator」只是普通文字，不会弹出选择列表，Dot 会拒绝，所以这段指令必须由你自己发送。": "“@Plugin Creator” typed by automation is plain text: no picker appears and Dot refuses it, so you must send these instructions yourself.",
+    "Business / Team 工作区只有所有者或管理员能创建自定义 MCP 插件。没有权限时到 Plugins → + → Add custom MCP server 手动添加：名称填 DotWeb2PC，填 MCP 地址，选 OAuth，再授权。": "In Business / Team workspaces, only the owner or an admin can create custom MCP plugins. Without that permission, add it under Plugins → + → Add custom MCP server: name it DotWeb2PC, enter the MCP URL, choose OAuth, then authorize.",
+    "连接地址只供本人使用。不要分享配对码或密钥；如果误发，请在「鉴权与凭据」撤销相关授权并更换泄露的凭据。": "Keep your URL private. Never share pairing codes or tokens. If you shared one by mistake, revoke access under “Auth & Credentials” and replace the exposed credential.",
+    "已安装并授权插件": "I installed and authorized the plugin",
+    "第 4 步": "Step 4",
+    "测试连接，再用首句唤醒验证": "Test the connection and verify with a first message",
+    "回到": "Return to the ",
+    "点「测试连接」，检查本机服务与网关。显示在线不代表插件已连通，还需要在新对话中发送首句：": " and select “Test Connection” to check the local service and gateway. Online status alone does not verify the plugin. Send this in a new chat:",
+    "@DotWeb2PC 请调用 pc_get_status，确认电脑名称与已开放的工作目录。": "@DotWeb2PC Please call pc_get_status and confirm the computer name and accessible workspace folders.",
+    "如果改过插件名或工具前缀，请用向导里的「复制首句唤醒词」。核对工具实际返回的设备和目录，两项都正确才算接通。": "If you changed the plugin name or tool prefix, use “Copy First Message” in the wizard. Check that the tool returns the correct device and folders.",
+    "接通后关闭登录窗口，之后由 dotctl 以自动化模式重新打开它。": "Once connected, close the login window; dotctl then reopens it in automation mode.",
+    "测试通过，但首句没有返回电脑状态？": "The test passed but the plugin did not return device status?",
+    "确认当前工作区已安装插件并完成授权。刷新插件的工具列表，另开对话，输入 @ 选中实际安装的插件再试。": "Confirm you installed and authorized the plugin in this workspace. Refresh its tool list, start a new chat, type @ and select the installed plugin before retrying.",
+    "连通后，可用": "Once connected, use",
+    "再次查看配置说明。": "to see the setup instructions again.",
+    "已核对设备和目录": "I verified the device and folders",
+    "复制示例首句": "Copy sample message",
+    "第 5 步": "Step 5",
+    "多号池：多个 ChatGPT 账号轮换（可选）": "Multi-account pool: rotate ChatGPT accounts (optional)",
+    "需要在某个账号用量到上限时自动换下一个号，可在主控台首页的「多号池」卡片配置。浏览器模式为每个槽位隔离本地 Profile（由浏览器自身保留会话与 Cookie，不保存明文密码；若导入外部 Profile 仍留于本地浏览器目录）；API 模式通过 crypto_box（有 cryptography 时用 AES-256-GCM，否则回退标准库 Encrypt-then-MAC）加密保存令牌与可选 Cookie，并保存非敏感槽位元数据（id、标签、房间/Dot ID、过期时间等），支持逐槽位删除。": "To automatically switch accounts when one hits its usage limit, configure the “Multi-Account Pool” card on the Console home page. Browser Mode isolates a local profile per slot (retaining browser session state/cookies, never plaintext passwords; imported external profiles stay under your local browser directory). API Mode encrypts tokens and optional cookies via crypto_box (AES-256-GCM when cryptography is installed, falling back to stdlib Encrypt-then-MAC) alongside non-secret slot metadata (id, label, room/dot IDs, expiry), and supports per-slot deletion.",
+    "安装内置浏览器（推荐）": "Install built-in browser (recommended)",
+    "在「多号池」卡片顶部点「安装内置浏览器」，Studio 会从 Mozilla 官方下载并校验安装独立的 Firefox ESR，不依赖本机浏览器，也不影响日常使用。安装完成后可随时点「检查更新」或「卸载」。": "Click “Install Built-in Browser” at the top of the “Multi-Account Pool” card. Studio downloads and verifies a standalone Firefox ESR from Mozilla—no local browser needed, and it will not affect daily browsing. Once installed, you can click “Check Updates” or “Uninstall” anytime.",
+    "添加槽位与登录": "Add slots and sign in",
+    "点「+ 添加账号」为每个号建一个槽位，默认选中「内置浏览器（推荐）」，也可在「本机浏览器」分组中改选 Firefox、Chrome、Edge 或 Safari。填写账号别名、调试端口、优先级（越小越先）和状态；每个槽位使用独立浏览器 Profile，登录互不影响。保存后点槽位的「登录」打开登录窗口（不带调试端口），在里面登录这个 ChatGPT 账号，并把这个号的 Dot 页面打开一次（新号先完成 Dot 起名引导）。运行中的窗口会在账号行显示「登录窗口已打开」或「运行中（自动化）」标记；自动化窗口只给 dotctl 用，不要在里面登录或授权。": "Click “+ Add Account” to create a slot for each account. “Built-in browser (recommended)” is selected by default; you can also pick Firefox, Chrome, Edge, or Safari under “Local browsers”. Fill in an alias, debug port, priority (lower runs first), and status. Each slot uses an isolated browser profile so logins do not interfere. After saving, click “Login” on the slot to open its login window (no debug port), sign in to that ChatGPT account, and open that account’s Dot page once (a new account first completes Dot’s naming step). Running windows show “Login window open” or “Running (automation)” on the account row; the automation window is only for dotctl—never sign in or authorize there.",
+    "每个号都要单独授权": "Authorize each account separately",
+    "每个新号都要单独接入一次：还在这个号的登录窗口里，亲自粘贴同一段连接指令并从 @ 列表选中 Plugin Creator 发送，创建这个号自己的插件并亲自授权；插件名在每个号上必须完全一致（默认 DotWeb2PC，dotctl 每条消息都用它），否则切号后 Dot 找不到插件。授权后让 Dot 调用 pc_get_status 确认，再关闭登录窗口：内置浏览器 / Firefox 槽位会自动记下这个号的「Dot 页面地址」，之后由 dotctl 以自动化模式打开它。只登录、不授权的号切过去后无法访问你的电脑。": "Every new account must be connected on its own: in that account’s login window, paste the same connection instructions yourself and pick Plugin Creator from the @ list to send them, creating and authorizing that account’s own plugin. The plugin name must be identical on every account (default DotWeb2PC, which dotctl uses in every message), or Dot cannot find the plugin after a switch. After authorizing, have Dot call pc_get_status to confirm, then close the login window: built-in browser / Firefox slots record that account’s “Dot Page URL” automatically, and dotctl then opens it in automation mode. An account that is only signed in without authorization cannot access your computer.",
+    "自动切号与冷却": "Auto-switch and cooldown",
+    "打开「自动切号」开关并设置「冷却」分钟数（默认 300）。dotctl 读到 Dot 回复里的用量上限提示时，会把当前号标为冷却并切到下一个可用号；也可手动点「设为当前」「标限切号」「恢复待命」。自动切号要求 dotctl 能访问本机 Studio（Agent 部署时会配置 DOTWEB2PC_STUDIO_URL）。": "Turn on “Auto-switch” and set the cooldown in minutes (default 300). When dotctl detects a usage-limit notice in Dot’s reply, it marks the current slot in cooldown and switches to the next ready account. You can also manually use “Set Active”, “Mark Limited”, or “Recover”. Auto-switch requires dotctl to reach local Studio (the Agent configures DOTWEB2PC_STUDIO_URL during setup).",
+    "切号后继续任务": "Resume after switching",
+    "切号后，未完成的那一轮用 dotctl retry 在新号上重发；任务上下文文档保存在本机，新号的 Dot 可以接着读取。": "After switching, resend the unfinished turn on the new account with dotctl retry. Task context files stay on your computer so Dot on the new account can pick up where it left off.",
+    "在 macOS 上用 Safari 配置多号池（macOS 14+）": "Using Safari for the multi-account pool on macOS (macOS 14+)",
+    "在 macOS 14（Sonoma）及以上，先在 Safari 里通过「描述文件」为每个账号建立独立描述文件。": "On macOS 14 (Sonoma) or later, create a separate Safari Profile for each account first.",
+    "槽位浏览器选「Safari（描述文件隔离 · macOS 14+）」，填写「Safari 描述文件名称」和这个号的「Dot 页面地址」。": "Select “Safari (Profile isolation · macOS 14+)” as the slot browser, then fill in the “Safari Profile Name” and that account’s “Dot Page URL”.",
+    "打开 Safari 设置 → 高级，勾选「显示网页开发者功能」，再在「开发」菜单勾选「允许来自 Apple 事件的 JavaScript」；首次运行时在系统弹窗里允许终端控制 Safari。Safari 的「登录」按钮不会自动开窗，而是显示操作步骤。": "Open Safari Settings → Advanced and enable “Show features for web developers”, then check “Allow JavaScript from Apple Events” under the Develop menu. Approve the macOS prompt allowing your terminal to control Safari on first run. For Safari slots, “Login” shows these steps instead of launching a window automatically.",
+    "已了解或完成多号池配置": "I reviewed or finished the multi-account pool setup",
+    "打开主控台多号池": "Open Account Pool in Console",
+    "第 6 步": "Step 6",
+    "调整开发环境、传话模型与优化插件": "Adjust your harness, relay model, and plugin options",
+    "开发环境（Harness）": "Harness",
+    "在「设置 → 模型与 Dot 插件」选择 Claude Code 或 Codex。主模型请在 Claude Code 的 /model 或 Codex 里自己切换，这里不再设置。": "Under Settings → Models & Dot Plugin, choose Claude Code or Codex. Switch the main model in Claude Code (/model) or Codex itself; it is no longer set here.",
+    "Dot 传话模型": "Dot relay model",
+    "可跟随主模型，也可单独选择并保存。按当前环境点推荐：Claude Code 用「Claude Opus 5.5 · Medium」，Codex 用「GPT 6.2 Sol · Medium」，再核对传话模型状态。": "Inherit the main model or choose and save a separate model. Apply the recommendation for your harness: “Claude Opus 5.5 · Medium” for Claude Code, “GPT 6.2 Sol · Medium” for Codex. Then check the relay status.",
+    "共 7 项开关（Astra 工作守则、VPS 隧道隔离、Dot 用量归因、开发权限保持、浏览器自检、Mac 工具链桥接、Windows 工具链桥接），默认全部开启。两个工具链桥接适用于在 Linux 虚拟机里借用宿主 Mac 或 Windows 的工具链，真机使用保持开启也不影响。改完点「同步插件」将配套文件同步到本机。": "Includes 7 switches (Astra guidelines, VPS tunnel isolation, Dot usage attribution, keep development permissions, browser checks, Mac toolchain bridge, and Windows toolchain bridge), all enabled by default. The two toolchain bridges are for calling host Mac or Windows toolchains from a Linux VM; leaving them on has no effect on a physical machine. Click “Sync Plugin” to sync files locally.",
+    "如何检查工作范围和撤回改动？": "How do I check access and undo changes?",
+    "在主控台查看「开放工作目录」与「当前权限设置」。仅查阅时选只读。需要撤销时打开「实时动态与撤回」，先查看对比再恢复。": "Review your workspace folders and permissions in the console. For viewing only, choose read-only mode. To restore a file, first review the diff under Activity & Undo.",
+    "修改快照：": "Snapshots:",
+    "回收箱：": "Trash:",
+    "已确认模型与插件设置": "I checked the model and plugin settings",
+    "打开模型与 Dot 插件": "Open Models & Dot Plugin",
+    "仅本页有效": "This page only",
+    "已复制示例首句": "Sample message copied",
+    "无法复制，请手动选择上方示例。": "Copy failed. Select the sample above and copy it manually.",
+    "已重置教程进度": "Guide progress reset",
+    "查看连接教程与排障指南": "Open the connection and troubleshooting guide",
+    "打开 ChatGPT Work 三步接入向导": "Open the ChatGPT Work setup wizard",
+    "连接 ChatGPT Work": "Connect ChatGPT Work",
+    "收起向导": "Close Wizard",
+    "可随时从主控台重新打开": "Reopen the wizard from the console at any time",
+    "步骤 1": "Step 1",
+    "步骤 2": "Step 2",
+    "步骤 3": "Step 3",
+    "生成专属提示词": "Build a custom prompt",
+    "选填已有的资源。没有服务器或域名也可以使用当前网关。": "Select any resources you have. You can use your current gateway without a server or domain.",
+    "我有云服务器（VPS）": "I have a VPS",
+    "服务器 IP 或主机名": "Server IP or hostname",
+    "我有自己的域名": "I have a domain",
+    "域名": "Domain",
+    "例如 mcp.example.com": "e.g. mcp.example.com",
+    "选择文件夹或输入本机路径": "Choose a folder or enter a local path",
+    "选择文件夹": "Choose Folder",
+    "仅用于生成提示词，不会更改已开放的目录或权限。": "Only used in your prompt. This does not change access or permissions.",
+    "使用专用密钥（PAT）": "Use a dedicated token (PAT)",
+    "默认使用 OAuth。若使用 PAT，只在服务端的 Secrets 中填写密钥，不要发到聊天里。": "OAuth is the default. Enter a PAT only in server-side Secrets, never in chat.",
+    "查看当前网关地址": "Show current gateway URL",
+    "发给 ChatGPT Work 工作区": "Send to your ChatGPT Work workspace",
+    "测试连接": "Test Connection",
+    "授权完成后，检查通道和连接状态，再把首句唤醒词发给插件。": "After authorization, check the connection and send your first message to the plugin.",
+    "复制首句唤醒词": "Copy First Message",
+    "复制操作守则": "Copy Guidelines",
+    "打开模型与 Dot 插件设置": "Open model and Dot plugin settings",
+    "模型与 Dot 插件": "Models & Dot Plugin",
+    "用量与 Token": "Usage & Tokens",
+    "用量与 Token 统计": "Usage & Token Stats",
+    "Dot 插件": "Dot Plugin",
+    "待获取": "Pending",
+    "主模型": "Main model",
+    "传话模型": "Relay model",
+    "思考强度": "Reasoning effort",
+    "正在获取模型…": "Loading models…",
+    "保存传话模型": "Save Relay Model",
+    "跟随主模型": "Inherit main model",
+    "Claude Opus 5.5 · 推荐": "Claude Opus 5.5 · Recommended",
+    "应用推荐：Claude Opus 5.5 · Medium": "Apply: Claude Opus 5.5 · Medium",
+    "推荐": "Recommended",
+    "Dot Astra Agent 优化插件": "Dot Astra Agent Plugin",
+    "插件默认开启。可分别调整 6 项内置优化，再同步到本机。": "Enabled by default. Adjust the six built-in options, then sync to your computer.",
+    "同步插件": "Sync Plugin",
+    "Astra 工作守则": "Astra guidelines",
+    "VPS 隧道隔离": "VPS tunnel isolation",
+    "Dot 用量归因": "Dot usage attribution",
+    "开发权限保持": "Keep development permissions",
+    "浏览器自检": "Browser checks",
+    "Mac 工具链桥接": "Mac toolchain bridge",
+    "外观": "Style",
+    "明暗主题": "Theme",
+    "深色工作台": "Dark",
+    "浅色工作台": "Light",
+    "外观风格包": "Styles",
+    "4 套": "4 styles",
+    "4 款可选": "4 icons",
+    "切换外观风格、IP 图标包与转向姿态": "Choose style, icon and pose",
+    "IP 图标包": "Icon sets",
+    "IP 转向姿态": "Pose",
+    "实时联动": "Live",
+    "仅转向包生效": "Orbit only",
+    "向右看终端": "Right",
+    "正视用户": "Front",
+    "向左回望": "Left",
+    "专注执行": "Focus",
+    "雾蓝玻璃": "Mist blue",
+    "雾蓝与银灰玻璃，搭配海蓝色重点提示": "Mist and silver glass with ocean blue accents",
+    "黑曜石翠绿": "Obsidian",
+    "深邃暗曜基底配翡翠绿与电光青强调": "Obsidian with emerald and cyan accents",
+    "清冽原生": "Frost",
+    "通透磨砂浅灰配原生系统蓝与暖橙光标": "Frosted gray with blue and amber details",
+    "极简石墨": "Graphite",
+    "克制单色石墨层级配冷冽金属灰调": "Graphite and brushed metal grays",
+    "星环小代理 · 3/4 转向": "Orbit · Turn",
+    "等线星环 · V2 镂空": "Orbit · Outline",
+    "网页折角 · 双层揭开": "Corner fold",
+    "几何桥接 · 极简工具": "Minimal bridge",
+    "切换至「星环小代理 · 3/4 转向」可调节 4 种视线姿态": "Switch to Orbit · Turn to use all four poses",
+    "模型列表与 Claude Code 的": "The list mirrors Claude Code’s",
+    "同步，包含已配置的第三方模型。": "and includes configured third-party models.",
+    "打开": "Open",
+    "仅复制只读地址": "Copy Read-Only URL Only",
     "清空": "Clear",
-    "1. Gemini 与手机远控": "1. Gemini & Mobile",
-    "2. ChatGPT 接入与分工": "2. ChatGPT Setup",
-    "3. 连接通道选型": "3. Gateway Options",
-    "4. 常用指令示例": "4. Prompt Examples",
-    "5. 权限与修改撤回": "5. Safety & Undo",
-    "6. 常见问题速查": "6. Troubleshooting",
-    "已按关键词筛选章节": "Filtered guides by keyword",
-    "清除筛选": "Clear Filter",
-    "教程 1 · Google Gemini 网页版与手机 App": "Guide 1 · Google Gemini Web & Mobile App",
-    "接入 Google Gemini（电脑绑定一次，手机自动同步）": "Connect Google Gemini (Set Up Once, Syncs to Mobile)",
-    "在电脑浏览器添加一次连接器，登录同账号的 Android / iOS 手机 Gemini App 即可直接使用。": "Add the connector once on desktop — your Android & iOS Gemini App on the same account gets it automatically.",
-    "打开 Gemini 连接器页": "Open Gemini Connectors",
-    "1. 确认账号支持自定义连接器": "1. Check account eligibility",
-    "需使用满 18 周岁的 Google AI Pro / Ultra 订阅账号，或已开启连接器权限的 Workspace 企业与教育账号。": "Requires an 18+ Google AI Pro / Ultra account, or a Workspace Business / Education account with custom connectors enabled.",
-    "确认页点绿色": "On the consent screen, click",
-    "（手机端输入配对码": " (or enter pairing code ",
-    "在本机 ChatGPT 左侧打开「Plugins → + → Add custom MCP server」，名称填": "In ChatGPT on this PC, open 'Plugins → + → Add custom MCP server', set Name to",
-    "，粘贴地址并选 OAuth，创建后点 Install。": ", paste the URL, select OAuth, create, and click Install.",
-    "弹出确认页点绿色": "On the consent screen, click",
-    "即可；也可点右侧按钮让 Work 模式代填：": "; or let Work mode fill it automatically:",
-    "Gemini：": "Gemini:",
-    "2. 打开 Gemini 连接器页，粘贴地址到 MCP Server URL": "2. Open Gemini Connectors & paste into MCP Server URL",
-    "不要把网址直接粘贴到浏览器地址栏打开。": "Do not paste this URL into the browser address bar.",
-    "点击右上角按钮访问": "Open",
-    "（或在首页左下角依次点「Personal Intelligence → Connected Apps」），点右上角「+ Custom」，把": " (or click 'Personal Intelligence → Connected Apps' at bottom-left), click '+ Custom', paste",
-    "粘贴到「MCP Server URL」配置栏（Additional settings 保持折叠），点 Next。": "into 'MCP Server URL' (keep Additional settings collapsed), and click Next.",
-    "回到": "Return to",
-    "点开刚添加的连接器，将「App actions」设为「Always allow（始终允许）」。也可在主控台复制 AI 操作守则存入 Gemini Skills。": ", open your connector, and set 'App actions' to 'Always allow'. Optionally save the AI Rules into Gemini Skills.",
-    "3. 在弹出的确认页允许连接": "3. Approve on the consent screen",
-    "本机浏览器": "On This PC",
-    "直接点击绿色按钮「本机一键允许连接」即可完成绑定。": "Click the green 'Allow from This PC' button to finish instantly.",
-    "手机或异地": "Mobile / Remote",
-    "核对页面 4 位确认码后，填入本机控制台显示的 6 位配对码。": "Verify the 4-digit code on screen, then enter the 6-digit pairing code shown in your local console.",
-    "4. 开启「Always allow」免每次弹窗确认": "4. Set 'App actions' to 'Always allow'",
-    "在连接器列表点开 Cosmos，将「App actions」设为「Always allow（始终允许）」。也可在主控台复制 AI 操作守则存入 Gemini Skills。": "Open Cosmos in Connectors and set 'App actions' to 'Always allow'. Optionally save the AI Rules into Gemini Skills.",
-    "5. 新建对话，首句输入 @Cosmos 开始使用": "5. Start a new chat with @Cosmos",
-    "开启新对话，输入": "Start a new chat, type",
-    "点选弹出的连接器标签，粘贴下方测试句发送即可读取本地目录。": "to select the connector tag, and send the test prompt below.",
-    "首句唤醒词与配对码速查": "First Prompt & Pairing Quick View",
-    "本机授权": "This PC",
-    "手机配对码": "Mobile Code",
-    "本机同浏览器点击确认页的「本机一键允许连接」即可，无需输入任何口令。": "On the same PC browser, click 'Allow from This PC' — no passcode required.",
-    "手机端请核对 4 位确认码": "On mobile, match the 4-digit check code",
-    "，再输入本机 6 位配对码": ", then enter the 6-digit pairing code",
-    "复制首句唤醒词": "Copy First Prompt",
-    "教程 2 · 网页版 ChatGPT": "Guide 2 · Web ChatGPT",
-    "接入网页版 ChatGPT": "Connect Web ChatGPT",
-    "安装一次插件后全账号通用：日常写代码用 Chat 模式（不耗智能体额度），长任务用 Work 模式。": "Install once for your whole account: use Chat mode daily for fast coding (zero agent quota used), and Work mode for multi-app tasks.",
-    "工作区账号 (/mcp)": "Workspace (/mcp)",
-    "个人 Plus/Pro (只读)": "Personal Plus/Pro (Read-Only)",
-    "工作区账号（Team / Business / Edu）": "Workspace (Team / Business / Edu)",
-    "读写全开": "Full Read/Write",
-    "只读查阅": "Read-Only",
-    "开放代码读写、Word / Excel 修订与无窗口命令运行。": "Enables file editing, Word/Excel revisions, and windowless command execution.",
-    "复制连接配置发给 ChatGPT Work 模式自动代填": "Copy setup instructions for ChatGPT Work mode",
-    "个人订阅账号（Plus / Pro）": "Personal Subscription (Plus / Pro)",
-    "适配个人版权限规则，开放代码检索、文档提取与看图分析。": "Matches personal plan rules with code search, document reading, and image inspection.",
-    "复制只读配置发给 ChatGPT Work 模式自动代填": "Copy read-only setup instructions for ChatGPT Work mode",
-    "1. 复制上方对应账号的连接地址": "1. Copy the URL matching your ChatGPT plan",
-    "团队工作区账号复制": "Copy",
-    "地址；个人 Plus / Pro 账号复制": "for Team / Business / Edu workspaces, or",
-    "只读地址。": "for Personal Plus / Pro.",
-    "2. 在 ChatGPT 添加并安装插件（二选一）": "2. Add & install the plugin in ChatGPT (pick either way)",
-    "本机手动添加（推荐）": "Manual on This PC (Fastest)",
-    "打开 ChatGPT 左侧「Plugins → + → Add custom MCP server」，名称填": "Open 'Plugins → + → Add custom MCP server' in ChatGPT, set Name to",
-    "，粘贴地址并选 OAuth，创建后点「本机一键允许连接」并点击 Install。": ", paste the URL with OAuth, click 'Allow from This PC', and click Install.",
-    "Work 模式代填": "Work Mode Assist",
-    "点击上方「复制给 Work 模式帮我连接」，在 ChatGPT 顶部切到 Work 模式发送；弹出云端接管（Take over）提示时输入本机 6 位配对码即可。": "Click 'Copy for ChatGPT Work Mode Setup' above, switch ChatGPT to Work mode, and send. When prompted to Take over, enter your 6-digit pairing code.",
-    "3. 日常写代码用 Chat，跨应用长任务用 Work": "3. Use Chat for daily coding, Work for multi-app tasks",
-    "Chat 模式": "Chat Mode",
-    "输入": "Type",
-    "查改本地代码与文档，响应快且不消耗 Work 智能体额度。": "to read/edit local code and Office files quickly without using Work quota.",
-    "Work 模式": "Work Mode",
-    "处理跨邮件、网盘或定时执行的复杂任务。": "for multi-step workflows across email, cloud drives, or scheduled tasks.",
-    "4. 发送首句指令验证连通": "4. Send your first test prompt",
-    "新建对话发送下方验证词，AI 调用": "Start a new chat with the prompt below — once AI calls",
-    "返回你的电脑名称与工作目录即代表接入成功。": "and returns your computer name and workspace, you're connected.",
-    "ChatGPT 首轮验证指令": "First ChatGPT Test Prompt",
-    "复制首轮验证词": "Copy Test Prompt",
-    "教程 3 · 连接通道选型": "Guide 3 · Gateway Options",
-    "按你的网络与资源选择连接通道": "Choose the Right Connection Gateway",
-    "三类加密通道可在控制台「设置 → 连接与网关」随时切换，也支持同时开启并存。": "Switch or run multiple HTTPS gateways side-by-side anytime in 'Settings → Gateways'.",
-    "通道 1 · 默认开启": "Option 1 · Default",
-    "免注册直接用": "Instant No-Login",
-    "不注册云账号、不买域名，启动后直接生成连接网址。": "Zero sign-ups or domains — generates a working HTTPS URL on launch.",
-    "通道 2 · 长期推荐": "Option 2 · Recommended",
-    "免费固定网址": "Free Permanent URL",
-    "贴一次 Cloudflare 令牌，3 秒部署专属网关，重启网址不变。": "Paste a Cloudflare token once to deploy a permanent URL in 3 seconds.",
-    "通道 3 · 自有资产": "Option 3 · Self-Hosted",
-    "自有云服务器或域名": "Your Own VPS or Domain",
-    "一键部署 24 小时云服务器主站，或接入已有 HTTPS 域名。": "Deploy a 24/7 VPS hub in one click, or attach an existing HTTPS domain.",
-    "通道 1：免登录直连通道（零配置开箱即用）": "Option 1: Instant No-Login Tunnel (Zero Setup)",
-    "双击启动程序后默认开启，自动生成固定连接网址；若校园网或公司网限制端口，4 秒内自动切换备用快速通道。": "Enabled by default on launch with a persistent URL, automatically falling back within 4s on restricted networks.",
-    "建议在「设置 → 外观与图标」导出加密身份恢复卡 PNG，重装系统或换电脑时可一键恢复原网址。": "Export an encrypted Recovery PNG in 'Settings → Appearance' to keep the same URL if you switch PCs.",
-    "通道 2：Cloudflare 免费固定网关（3 秒部署，令牌用后即毁）": "Option 2: Cloudflare Free Fixed Gateway (3s Deploy, Token Wiped)",
-    "在控制台打开「设置 → 连接与网关 → Cloudflare 专属固定网关」，点击第 1 步链接打开预填权限页（支持 Google 登录）。": "In 'Settings → Gateways → Cloudflare Fixed Gateway', open the pre-filled token link (Google sign-in supported).",
-    "复制生成的 API 令牌粘贴回第 2 步，点击「一键部署并开启」（约 3 秒生成专属固定网址）。": "Paste the API token into Step 2 and click 'Deploy & Enable' (~3s).",
-    "部署完成后本机立即销毁令牌，后续电脑重启或休眠唤醒均自动重连。": "The API token is wiped immediately after deployment, and your PC reconnects automatically after sleep or reboot.",
-    "打开 Cloudflare 令牌页": "Open Cloudflare Tokens",
-    "通道 3：自有云服务器 24h 主站 或 自有域名": "Option 3: 24/7 Cloud Server Hub or Custom HTTPS Domain",
-    "云服务器建 24h 主站": "24/7 VPS Hub",
-    "：在「设置 → 连接与网关」填入服务器公网 IP 与 SSH 密码（或勾选本机 SSH 密钥）一键部署。电脑关机时仍可操作云端文件，电脑开机后自动接通本地目录。": ": Enter your server IP and SSH credentials in 'Settings → Gateways' for 1-click setup. Manage server files even when your PC is off.",
-    "已有固定 HTTPS 域名": "Existing HTTPS Domain",
-    "：切换到「自有固定域名 / 通用 HTTPS 反代」，填入完整域名或 Cloudflare Tunnel 令牌保存即可。": ": Switch to 'Custom Domain / Reverse Proxy' and enter your HTTPS URL or Cloudflare Tunnel token.",
-    "1. 确认已生成 https 连接地址": "1. Confirm your HTTPS URL is ready",
-    "顶部状态显示绿色「在线」，且地址栏出现可复制的": "The top badge shows 'Online' and a copyable",
-    "链接。": "link is displayed.",
-    "2. 按需开启开机自启与插电防休眠": "2. Enable Launch at Login & Prevent Sleep if needed",
-    "需要出门用手机随时远控电脑时，可在「设置 → 环境与系统」打开这两项开关。": "Turn both on in 'Settings → Environment' if you want reliable mobile access while away.",
-    "3. 导出身份恢复卡 PNG 备份（选做）": "3. Back up your Recovery Card PNG (optional)",
-    "保存一张加密恢复卡图片，换新电脑导入即可沿用原固定网址，无需重绑连接器。": "Import the encrypted PNG on a new PC to keep your fixed URL without re-binding connectors.",
-    "4. 确认睡眠唤醒后自动恢复连接": "4. Automatic reconnect after sleep",
-    "使用固定网址时，电脑重启或开盖唤醒后约 1～2 秒自动恢复在线。": "With a fixed URL, waking your PC restores the connection in 1–2 seconds.",
-    "教程 4 · 常用指令示例": "Guide 4 · Prompt Templates",
-    "一键复制可用的实战提示词": "Ready-to-Use Prompt Examples",
-    "Gemini 可直接粘贴发送；ChatGPT 将开头的": "Paste directly into Gemini; in ChatGPT, replace",
-    "换成": "with",
-    "即可。": ".",
-    "全部 (6)": "All (6)",
-    "代码与测试": "Code & Tests",
-    "办公文档与看图": "Office & Vision",
-    "多设备协同": "Multi-PC",
-    "1. 多目录并行代码审查": "1. Parallel Multi-Folder Code Review",
     "代码审查": "Code Review",
-    "拆分并行子任务同时检查不同模块，汇总具体文件路径、行号与修复建议。": "Inspect backend, frontend, and tests in parallel sub-tasks and summarize file paths, lines, and fixes.",
-    "复制指令 1": "Copy Prompt 1",
-    "2. Word 保格式修订与 Excel 填公式": "2. Format-Preserving Word & Excel Edits",
-    "办公文档": "Office Docs",
-    "保留原有段落与字体样式更新 Word 文字，并按单元格坐标填写 Excel 汇总公式。": "Update Word text while keeping styles intact, and write Excel formulas by cell coordinates.",
-    "复制指令 2": "Copy Prompt 2",
-    "3. 读取 PDF 需求并核对本地截图": "3. Compare PDF Specs Against Local Screenshots",
-    "看图核对": "PDF + Vision",
-    "免上传附件，直接查看本地 PNG / JPG 截图并与 PDF 文档内容逐项比对。": "Read local screenshots and PDFs directly from disk without manual uploads.",
-    "复制指令 3": "Copy Prompt 3",
-    "4. 后台静默跑完整测试与构建": "4. Run Full Test & Build Suites in Background",
-    "后台任务": "Background Job",
-    "长耗时编译或全量测试在后台无窗口运行，不弹黑框、不打断你当前打字。": "Run long builds silently in the background with zero popup windows or focus steals.",
-    "复制指令 4": "Copy Prompt 4",
-    "5. 台式机与笔记本同窗口协同": "5. Coordinate Desktop & Laptop in One Chat",
-    "多机协同": "Multi-Device",
-    "为不同电脑设置区分前缀（如 desk 与 laptop），在同一对话窗口跨设备核对环境。": "Assign custom prefixes (e.g. desk & laptop) to compare environments across machines.",
-    "复制指令 5": "Copy Prompt 5",
-    "6. 换机恢复后核对设备与目录": "6. Verify Node & Folders After Migration",
-    "迁移核验": "Migration Check",
-    "导入身份恢复卡后，一键检查当前电脑名称、权限档位与开放目录是否生效。": "Confirm hostname, permission tier, and workspace roots after importing a recovery card.",
-    "复制指令 6": "Copy Prompt 6",
-    "1. 复制任意指令卡到网页 AI 试用": "1. Try any prompt card in your web AI",
-    "体验免上传直读本地代码、PDF 与图片。": "Read local repositories, PDFs, and screenshots directly without uploading.",
-    "2. 在主控台右侧查看实时任务与修改记录": "2. Check live jobs & edit history on the console",
-    "后台运行中的命令可随时查看输出流或一键停止。": "Inspect live output or stop background commands anytime.",
-    "3. 多台电脑同连时设置不同工具前缀（选做）": "3. Set distinct tool prefixes for multiple PCs (optional)",
-    "单台电脑保持默认 pc 即可；多台电脑可在「设置 → 工具与扩展」修改前缀区分设备。": "Keep default 'pc' for one computer, or customize it in 'Settings → Tools & Packs'.",
-    "教程 5 · 权限控制与安全恢复": "Guide 5 · Permissions & Undo",
-    "四档权限设置、目录隔离与一键撤回": "4 Permission Tiers, Folder Isolation & Instant Undo",
-    "顶栏可随时一键切回只读，每次改文件前自动保存快照，删除文件统一进入可还原回收箱。": "Switch to Read-Only in one click, auto-snapshot every file edit, and recover deleted files from Trash.",
-    "L1 · 急停保护": "L1 · Instant Lock",
-    "仅查看搜索，禁改文件与命令": "Read & search only, no edits or commands",
-    "L2 · 纯改文档": "L2 · Edit Only",
-    "允许改文件，禁止运行命令": "File edits allowed, shell commands blocked",
-    "L3 · 默认推荐": "L3 · Default",
-    "仅在开放目录内读写与运行": "Read, edit & run inside workspace folders",
-    "L4 · 跨盘操作": "L4 · Full Disk",
-    "不限目录读写，保留快照与回收箱": "Unrestricted paths with snapshots & Trash",
-    "当前查看：只读（L1 · 顶栏一键急停）": "Viewing: Read-Only (L1 · Instant Emergency Lock)",
-    "仅允许在开放目录与只读参考目录内读取文件、提取文档与搜索代码，禁止任何文件写入与命令执行。点击主控台顶栏「一键只读」即可立即切回只读并终止所有正在运行的任务。": "Allows reading files and searching code only — all writes and commands are blocked. Click 'Read-Only' in the top bar anytime to lock immediately and stop running jobs.",
-    "当前查看：仅改文件（L2 · 纯代码与文档编辑）": "Viewing: Edit Files Only (L2 · No Shell Commands)",
-    "允许查阅目录并修改工作区内的代码及 Word / Excel 文档（每次写前自动留存快照），禁止运行任何终端命令、Python 脚本与外部操控扩展包。": "Allows reading and editing workspace code and Word/Excel files (with automatic undo snapshots), while blocking all shell commands and Python execution.",
-    "当前查看：工作区开发（默认推荐）": "Viewing: Workspace Dev (L3 · Default)",
-    "当前查看：工作区开发（L3 · 默认推荐）": "Viewing: Workspace Dev (L3 · Default)",
-    "AI 只能在已开放的工作目录内读写代码、修订文档与运行命令；点击主控台顶栏「一键只读」可立即切回只读并停止正在运行的任务。": "AI can read, edit, and run commands strictly inside your enabled workspace folders. Click 'Read-Only' in the top bar anytime to pause.",
-    "AI 只能在已开放的工作目录内读写代码、修订文档与运行命令；外层只读参考目录仅允许检索查阅，自动拦截误写。": "AI reads, edits, and runs commands strictly inside enabled workspace folders; read-only reference folders block all writes.",
-    "当前查看：全盘开发（L4 · 不限目录读写）": "Viewing: Full-Disk Dev (L4 · Unrestricted Paths)",
-    "允许跨本机任意目录读写文件与运行命令；同时保留写前自动快照、安全回收箱防误删及本机敏感凭据隔离。": "Allows reading, editing, and running commands across any local folder, while keeping undo snapshots, Trash protection, and credential isolation.",
-    "只读参考目录与读写目录分层": "Read-Only Reference vs. Read/Write Folders",
-    "可将外层参考代码库（如 D:\\Projects）添加为": "Add a parent folder (e.g. D:\\Projects) as a ",
-    "，供 AI 跨项目查代码，同时自动拦截任何写入。": " so AI can search reference code while writes are blocked.",
-    "当前正在开发的子目录（如 D:\\Projects\\my-app）设为": "Set your active project subfolder (e.g. D:\\Projects\\my-app) as ",
-    "，允许正常修改代码与运行测试。": " for normal coding and testing.",
-    "外部技能安全体检": "3-Tier Skill Security Scan",
-    "在「设置 → 技能管理」安装外部 GitHub 或市场技能前，系统会先在内存中扫描高危命令与隐私外发行为，确认安全后再落盘启用。": "Before installing external skills in 'Settings → Skills', scripts are scanned in memory for risky commands or data exfiltration.",
-    "修改前后对比（Diff）与一键撤回": "Before/After Diff & 1-Click Undo",
-    "代码文件快照": "Code Diff",
-    "Word / Excel 快照": "Office Diff",
-    "修改前快照 · config.py": "Snapshot · config.py",
-    "修改前快照 · 项目周报.docx（保留原段落与字体样式）": "Snapshot · Weekly_Report.docx (styles preserved)",
-    "删除文件不会直接清空，自动移入回收箱支持原位还原；改错文件可在主控台点「查看对比 Diff → 撤回此修改」。": "Deleted files go to Trash for 1-click restore; review diffs and revert any file edit from the console.",
+    "多机协同": "Multi-device",
+    "后台任务": "Background Jobs",
+    "看图核对": "Image Review",
+    "办公文档": "Documents",
     "复制撤回指令": "Copy Undo Prompt",
-    "1. 认识顶栏「一键只读」按钮": "1. Locate the 'Read-Only' button in the top bar",
-    "点击立即切入只读并停止所有在途任务（系统右下角托盘菜单也可一键切换）。": "Switches to Read-Only and stops active tasks immediately (also available from the system tray).",
-    "2. 为参考资料库勾选「以只读参考目录添加」": "2. Add reference repos as 'Read-Only Reference'",
-    "既能让 AI 查阅历史项目参考实现，又能防止误改旧代码。": "Lets AI search reference code across repos without modifying them.",
-    "3. 安装外部技能前先跑安全体检": "3. Run AST security audit before installing external skills",
-    "在「设置 → 技能管理」先扫描脚本风险，确认无误再安装启用。": "Review scan findings in 'Settings → Skills' before enabling third-party skills.",
-    "4. 在主控台右侧体验修改对比与回收箱还原": "4. Review file diffs and Trash restore on the console",
-    "代码与办公文档的改动都支持随时一键回退。": "Both source code and Word/Excel edits can be reverted in one click.",
-    "教程 6 · 常见问题速查": "Guide 6 · Troubleshooting",
-    "连接与使用常见问题": "Common Questions & Fixes",
-    "输入关键词或点击分类查看解决方法，点击任意问题展开详情。": "Filter by keyword or category, and click any question to expand the fix.",
-    "搜索问题关键词（如：代理、刷新、Word 占用、休眠、弹窗）…": "Search issues (e.g. proxy, refresh, Word locked, sleep, prompt)…",
-    "代理与网络": "Proxy & Network",
-    "工具刷新与弹窗": "Refresh & Prompts",
-    "Python 与文档占用": "Python & Office Lock",
-    "电源与休眠": "Power & Sleep",
-    "没有找到匹配的问题，请清空关键词或切回「全部」。": "No matching questions found. Clear the filter or select 'All'.",
-    "1. 开启代理软件时，Cloudflare 网关一直显示连接中或打不开授权页": "1. Cloudflare gateway stays 'Connecting' or consent page fails to load under a proxy",
-    "原因：": "Cause: ",
-    "分流规则将 workers.dev 设为了直连，或系统环境变量 NO_PROXY 范围过宽。": "Split-tunnel rules route workers.dev directly, or NO_PROXY is set too broadly.",
-    "解决：": "Fix: ",
-    "首次点击绑定时，把代理软件临时切到": "Switch your proxy to ",
-    "全局模式 10 秒": "Global Mode for 10s",
-    "完成授权（绑好后由云端直连，日常无需开全局）；或在网关设置填入自定义域名。": " during one-time authorization (cloud hosts connect directly afterward), or set a custom domain.",
-    "复制自检命令": "Copy Diagnostic Command",
-    "2. 开启浏览器/桌面扩展包或改前缀后，AI 对话里看不到新工具": "2. Newly enabled extension packs or renamed prefixes don't show up in chat",
     "工具刷新": "Refresh Tools",
-    "Gemini 与 ChatGPT 会在开启对话时缓存工具清单，旧对话不会自动加载新开启的工具。": "Gemini and ChatGPT cache the tool schema when a chat starts, so existing chats won't see newly toggled packs.",
-    "在 Gemini 连接器页刷新 Cosmos（或在 ChatGPT 插件页点 Refresh），然后": "Refresh Cosmos in Gemini Connectors (or click Refresh in ChatGPT Plugins), then ",
-    "新建一个对话": "start a new chat",
-    "即可调用新工具。": " to load the updated tools.",
-    "3. Windows 输入 python 弹出应用商店，或想指定项目的 Conda / 虚拟环境": "3. Typing python on Windows opens Microsoft Store, or you want a specific Conda/venv",
-    "Python 环境": "Python Env",
-    "说明：": "Note: ",
-    "启动器会自动跳过微软商店的 WindowsApps 空壳解释器，优先使用内置环境或本机已安装的 Python / Conda。": "WebAI2PC automatically skips the WindowsApps store stub and selects bundled or installed Python/Conda runtimes.",
-    "指定环境：": "Custom runtime: ",
-    "如需固定某个虚拟环境，打开控制台「设置 → 环境与系统」，在解释器下拉框选择或填入路径保存即可。": "Choose or paste your interpreter path in 'Settings → Environment'.",
-    "4. 让 AI 修改 Word 或 Excel 时提示文件正在被占用（ERR_OFFICE_FILE_LOCKED）": "4. Editing Word or Excel returns ERR_OFFICE_FILE_LOCKED",
-    "文档保护": "File Lock Guard",
-    "该文件正被本地 Word 或 Excel 打开，系统自动拒绝覆盖，防止冲掉你窗口里未保存的手工修改。": "The file is currently open in Word or Excel, so writes are blocked to protect unsaved changes.",
-    "先在 Word 或 Excel 按 Ctrl+S 保存并关闭该文档窗口，再让 AI 重试即可。": "Press Ctrl+S and close the document in Word/Excel, then ask AI to retry.",
-    "5. 笔记本拔掉电源或合上盖子后，手机端连不上电脑": "5. Mobile app loses connection when laptop is unplugged or lid is closed",
-    "笔记本改用电池供电时会自动恢复省电休眠；物理合上屏幕盖子也会触发硬件睡眠断网。": "On battery power, sleep protection yields to save battery; closing the laptop lid also triggers hardware sleep.",
-    "外出需要手机远控笔记本时，请保持连接电源、开启「插电防自动休眠」并保持开盖（可将屏幕亮度调低）。": "Keep the laptop plugged into AC power with 'Prevent Sleep on AC Power' enabled and the lid open.",
-    "6. Gemini 每次调用工具都弹确认卡，无法连续自动执行": "6. Gemini asks for confirmation on every single tool call",
-    "免确认设置": "Auto-Approve",
-    "连接器未开启全局允许，只在聊天流单张确认卡上点了单次允许；或控制台打开了写前确认开关。": "The connector isn't set to Always allow globally, or host confirmation is turned on in Settings.",
-    "（或左下角「Personal Intelligence → Connected Apps」）点开连接器将「App actions」设为「Always allow」，并在本机「设置 → 工具与扩展」关闭「写文件与运行命令前向宿主请求确认」。": " (or 'Personal Intelligence → Connected Apps' at bottom-left), open the connector and set 'App actions' to 'Always allow', and turn off 'Ask host for confirmation' in 'Settings → Tools & Packs'.",
-    "1. 确认控制台顶栏显示绿色「在线」": "1. Check that the top status badge shows 'Online'",
-    "若一直显示连接中，先检查本地代理分流规则或切换免登录直连通道。": "If stuck connecting, check proxy rules or switch to Instant Direct Tunnel.",
-    "2. 开关扩展包或改前缀后新建对话": "2. Start a new chat after toggling extension packs",
-    "新对话会自动拉取最新的工具列表。": "New chats automatically fetch the updated tool list.",
-    "3. 让 AI 改文档前先保存关闭本地 Word / Excel": "3. Save and close open Word/Excel files before AI edits",
-    "避免触发文件占用保护。": "Prevents file-lock conflicts with unsaved local edits.",
-    "4. 手机远控笔记本时保持插电且不合盖": "4. Keep laptops plugged in with lid open for mobile access",
-    "插电状态下自动维持系统唤醒不断网。": "Maintains continuous connection while on AC power."
+    "文档保护": "Document Protection",
+    "Python 环境": "Python Environment",
+    "说明：": "Note:",
+    "原因：": "Cause:",
+    "解决：": "Fix:",
+    "打开 Cloudflare 令牌页": "Open Cloudflare Tokens",
+    "切换浅色与深色模式": "Toggle Light / Dark Mode",
+    "快速接入与排障": "Quick Setup & Troubleshooting"
   };
 
   Object.assign(ZH_TO_EN, {
     // Merged origin/main showcase, ChatGPT plugins & PAT translations
-    "Team / Business / Enterprise / Edu 工作区（全功能读写 · 装好后日常用 Chat 省额度，长任务用 Work）": "Team / Business / Enterprise / Edu Workspace (Full Read/Write · Daily Chat saves quota, Work for long tasks)",
-    "个人 Plus / Pro 账号（只读连接 · 平台限制写工具时使用，装好后日常用 Chat 省额度）": "Personal Plus / Pro Account (Read-only · Use when write tools are restricted, Chat saves quota)",
     "复制地址并打开 ChatGPT 插件页": "Copy URL & Open ChatGPT Plugins",
     "复制给 ChatGPT 接入 / 排障": "Copy ChatGPT Connect / Debug Prompt",
     "仅复制地址": "Copy URL Only",
     "仅复制只读": "Copy Read-Only",
     "展开 Sites 环境变量 / CLI 专用密钥兜底 ▾": "Expand Sites Secrets / CLI Dedicated Token Fallback ▾",
     "注意：控制台复制出的连接地址与接入指令仅限填入本人登录的 AI 账号，请勿截图或粘贴发到群聊、公开帖子与 Issue。": "Security Note: Copied connection URLs and prompts are for your own signed-in AI account only. Never share them in group chats, public posts, or Issues.",
-    "受限工作区 403 免管理员兜底：Sites / CLI 专用密钥": "Restricted Workspace 403 Fallback: Sites / CLI Dedicated Token",
     "仅本机 127.0.0.1 可签发 · 随时一键断开": "Loopback 127.0.0.1 only · Revoke anytime",
     "仅只读（推荐 · 限 /mcp/readonly）": "Read-only (Recommended · /mcp/readonly)",
     "工作区读写（允许 /mcp）": "Workspace Read/Write (/mcp)",
@@ -2537,7 +2402,6 @@
     "更多体验案例 →": "More Examples →",
     "复制后，在对话框里输入 ": "Type ",
     " 选中你刚命名的连接器，再粘贴发送。": " to pick your connector in chat, then paste and send.",
-    "点一下复制，直接发给网页版 Gemini 或 ChatGPT，看它帮你写离线 3D 作品或处理本地文件。复制后，在对话框里输入 ": "Click to copy and send to web Gemini or ChatGPT to build offline 3D demos or edit local files. Type ",
     "3D 作品体验 (3)": "3D Demos (3)",
     "代码审查与后台运行": "Code Review & Background",
     "多电脑与备份": "Multi-PC & Backup",
@@ -2562,8 +2426,6 @@
     "后台静默跑测试与打包": "Silent Background Test & Build",
     "多台电脑环境对比": "Multi-PC Environment Diff",
     "换机恢复后的状态核验": "Post-Migration Status Check",
-    "查看 4 步实拍截图教程": "View 4-Step Screenshot Guide",
-    "点击展开，支持点击放大": "Click to expand & zoom",
     "第 1 类通道优选策略": "Card 1 Tunnel Strategy",
     "自动优选固定地址（受阻自动切换临时通道）": "Auto-prefer fixed srv.us (fallback to trycloudflare)",
     "锁定 srv.us 固定地址（不降级临时通道）": "Pin fixed srv.us URL (no temporary fallback)",
@@ -2582,7 +2444,7 @@
     "网页端免逐步弹窗兼容模式（默认开启）": "Web AI Seamless Mode (Default On)",
     "开启时支持网页端授权后顺畅连续读写与运行；关闭后切换为每次写文件或运行命令前请求逐步弹窗确认": "Allows continuous file edits and command runs after OAuth; turn off to prompt before every write/exec",
     "脱敏项目文本中的通用密钥字面量（如 sk-*）": "Redact Generic Secret Literals in Project Text (e.g. sk-*)",
-    "默认关闭以保留项目源码与日志原文（本服务自身连接口令与隧道密钥始终脱敏）；开启后额外自动掩码通用 API 密钥格式": "Off by default to preserve raw source/log text (WebAI2PC's own credentials stay redacted); turn on to mask generic API key patterns",
+    "默认关闭以保留项目源码与日志原文（本服务自身连接口令与隧道密钥始终脱敏）；开启后额外自动掩码通用 API 密钥格式": "Off by default to preserve raw source/log text (DotWeb2PC's own credentials stay redacted); turn on to mask generic API key patterns",
     "项目上下文与规范": "Project Context & Rules",
     "项目规范传递模式（AGENTS.md / AGENT.md / CLAUDE.md）": "Project Rules Mode (AGENTS.md / AGENT.md / CLAUDE.md)",
     "默认仅在首次触碰含规范文件的项目目录时单行轻量提醒路径，由 AI 按需主动读取；也可切换为首次访问直接自动附带规范全文，或在纯净盲测时完全关闭": "Defaults to a one-time lightweight path hint on first touch so AI reads rules on demand; switch to Auto-Attach Full Rules on first visit, or Off for clean blind evaluations",
@@ -2723,7 +2585,7 @@
     "保存会话锁定设置失败": "Failed to save session lock policy",
     "已保存会话目录锁定设置": "Session directory lock policy saved",
     "启用目录锁定时请先选择或填写目标目录路径": "Please select or enter a target folder path when enabling directory lock",
-    "已更新会话 ID 策略；若连接器已绑定，建议在 Gemini / ChatGPT 连接器页点一次刷新/同步工具使必填参数立即生效": "Session ID policy updated; if your connector is already linked, click Refresh/Sync Tools in Gemini or ChatGPT connectors so the required parameter takes effect immediately",
+    "已更新会话 ID 策略；若连接器已绑定，建议在 ChatGPT 连接器页点一次刷新/同步工具使必填参数立即生效": "Session ID policy updated; if your connector is already linked, click Refresh/Sync Tools in ChatGPT connectors so the required parameter takes effect immediately",
     "黑板隔离范围": "Blackboard Isolation Scope",
     "按工作目录隔离": "Per Workspace",
     "全机跨目录互通": "Global Across Workspaces",
@@ -2852,7 +2714,6 @@
     "同时以 0x00 字节覆写粉碎全部口令/密钥/授权令牌并清空状态目录（推荐）": "Shred all passcodes, keys, and OAuth tokens with 0x00 bytes and clear state directory (recommended)",
     "一键卸载…": "Uninstall…",
     "可选：若曾部署 Cloudflare Worker，填入一次 API 令牌可顺带删除云端脚本": "Optional: enter Cloudflare API token once to also delete deployed Worker script",
-    "Gemini 两步绑定说明": "Gemini 2-Step Setup",
     "已连会话": "Connected",
     "暂无已连接网页端会话。": "No connected web sessions yet.",
     "异地 / 手机手动配对码（同机一键授权无需使用）": "Remote / Mobile Manual Pairing Code (not needed on this PC)",
@@ -2877,11 +2738,12 @@
     "请填写技能名称与 SKILL.md 内容。": "Please enter a skill name and SKILL.md content.",
     "创建技能未通过安全校验": "Skill creation did not pass security validation",
     "---\nname: my-workflow-helper\ndescription: 简要说明适用场景与规则\n---\n\n# 执行步骤\n1. ...": "---\nname: my-workflow-helper\ndescription: Briefly describe when to trigger and key rules\n---\n\n# Steps\n1. ...",
-    "WebAI2PC (Cosmos MCP) 连接器宿主操作守则，适用于网页版 Google Gemini（任务模式与手机端）及网页版 ChatGPT（Work 模式通过 @Plugin Creator 按标准 OAuth 2.1 一键接入，日常控机用 Chat 模式省额度、长程与定时任务用 Work 模式），涵盖首句唤醒（@你在连接器里填写的名称，如 @WebAI2PC 或 @\u200cCosmos）、免审批总开关、子智能体挂载、工作区读写分层、Office 文档安全修订、单入口 target=\"auto\" 跨机路由及 16 项核心工具规范。": "WebAI2PC (Cosmos MCP) host operating guide for Google Gemini Web and ChatGPT Web (OAuth 2.1 connector setup, wake mentions, seamless mode, workspace read/write tiers, safe Office document edits, cross-device routing, and 16 core tools).",
-    "WebAI2PC (Cosmos MCP) 本地控制台配置、Cloudflare 免费固定网址部署、24h 服务器主站、四档权限切换、Gemini/ChatGPT 接入与排障分步教学指南。当用户询问如何使用、如何改工作目录或权限、如何配置 Cloudflare 固定网址或请求打开本地配置页面时加载。": "Step-by-step setup and troubleshooting guide for WebAI2PC local Studio console, Cloudflare fixed HTTPS tunnels, 24/7 VPS hub, 4-tier permissions, and Gemini/ChatGPT connection."
   });
 
   var PATTERNS = [
+    [/^已启用 (\d+\/\d+)(.*)$/, "Enabled $1$2"],
+    [/^跟随主模型 (.+)$/, "Inherit main model $1"],
+    [/^待保存：(.+)$/, "Unsaved: $1"],
     [/^默认\s*(\d+)\s*项核心工具说明（已启用\s*(\d+)\s*\/\s*(\d+)\s*项）$/, "Default $1 Core Tools ($2 / $3 active)"],
     [/^默认\s*(\d+)\s*项核心工具说明$/, "Default $1 Core Tools Reference"],
     [/^当前已单独禁用\s*(\d+)\s*项核心工具：(.+)$/, "$1 core tool(s) individually disabled: $2"],
@@ -2951,7 +2813,7 @@
     [/^已原位恢复技能：(.+)$/, "Restored skill: $1"],
     [/^已通过安全门禁并成功安装技能：(.+)$/, "Passed security audit and installed skill: $1"],
     [/^已新建并校验保存技能：(.+)$/, "Validated and created skill: $1"],
-    [/^WebAI2PC\s*\(Cosmos MCP\)\s*连接器宿主操作守则[\s\S]+$/, "WebAI2PC (Cosmos MCP) host operating guide for Google Gemini Web and ChatGPT Web (OAuth 2.1 connector setup, wake mentions, seamless mode, workspace read/write tiers, safe Office document edits, cross-device routing, and 16 core tools)."]
+    [/^检查提示词后，粘贴到自己的 ChatGPT Work 工作区并发送。Work 会自动创建 DotWeb2PC 插件。.*$/, "Check the prompt and send it in your own ChatGPT Work workspace. Work will create the DotWeb2PC plugin. Confirm authorization yourself and verify the name of any existing plugin."]
   ];
 
   var origText = new WeakMap();
@@ -3044,12 +2906,18 @@
 
   function updateToggleButtons(lang) {
     var btns = document.querySelectorAll("#lang-toggle-btn, .lang-toggle-btn");
+    var wantPressed = lang === "en" ? "true" : "false";
     for (var i = 0; i < btns.length; i++) {
       var opts = btns[i].querySelectorAll("[data-lang-opt]");
       for (var j = 0; j < opts.length; j++) {
-        opts[j].classList.toggle("active", opts[j].getAttribute("data-lang-opt") === lang);
+        var wantActive = opts[j].getAttribute("data-lang-opt") === lang;
+        if (opts[j].classList.contains("active") !== wantActive) {
+          opts[j].classList.toggle("active", wantActive);
+        }
       }
-      btns[i].setAttribute("aria-pressed", lang === "en" ? "true" : "false");
+      if (btns[i].getAttribute("aria-pressed") !== wantPressed) {
+        btns[i].setAttribute("aria-pressed", wantPressed);
+      }
     }
   }
 
@@ -3072,10 +2940,18 @@
     isApplying = true;
     try {
       currentLang = lang === "en" ? "en" : "zh";
-      document.documentElement.lang = currentLang === "en" ? "en" : "zh-CN";
-      document.documentElement.setAttribute("data-lang", currentLang);
+      var nextHtmlLang = currentLang === "en" ? "en" : "zh-CN";
+      if (document.documentElement.lang !== nextHtmlLang) {
+        document.documentElement.lang = nextHtmlLang;
+      }
+      if (document.documentElement.getAttribute("data-lang") !== currentLang) {
+        document.documentElement.setAttribute("data-lang", currentLang);
+      }
       if (!origText.has(document)) origText.set(document, document.title);
-      document.title = currentLang === "en" ? translateText(origText.get(document)) : origText.get(document);
+      var nextTitle = currentLang === "en" ? translateText(origText.get(document)) : origText.get(document);
+      if (document.title !== nextTitle) {
+        document.title = nextTitle;
+      }
       if (document.body) applyToNode(document.body, currentLang);
       updateToggleButtons(currentLang);
       if (currentLang === "en") ensureObserver();
@@ -3121,169 +2997,11 @@
     boot();
   }
 
-  global.WebAI2PCI18n = {
+  global.DotWeb2PCI18n = global.WebAI2PCI18n = {
     getLang: getLang,
     setLang: setLang,
     toggleLang: toggleLang,
     apply: apply,
     ZH_TO_EN: ZH_TO_EN
-  };
-})(typeof window !== "undefined" ? window : globalThis);
-
-(function (global) {
-  "use strict";
-  if (typeof document === "undefined" || typeof window === "undefined") return;
-
-  var SHOTS = [
-    {"zh": "1. 左下角点 Personal Intelligence", "en": "1. Click Personal Intelligence at bottom-left", "src": "/static/tutorials/gemini-step1-personal-intelligence.png"},
-    {"zh": "2. 进入 Connected Apps", "en": "2. Open Connected Apps", "src": "/static/tutorials/gemini-step2-connected-apps.png"},
-    {"zh": "3. 点右上角 + Custom 添加自定义连接器", "en": "3. Click + Custom at top-right", "src": "/static/tutorials/gemini-step3-connectors-custom.png"},
-    {"zh": "4. 粘贴 /mcp 地址到 MCP Server URL 并点 Next", "en": "4. Paste /mcp into MCP Server URL and click Next", "src": "/static/tutorials/gemini-step4-mcp-server-url.png"}
-  ];
-  var lightboxEl = null;
-  var currentIdx = 0;
-
-  function isEn() {
-    return (document.documentElement.getAttribute("data-lang") || "zh") === "en";
-  }
-
-  function injectStyles() {
-    if (document.getElementById("w2p-shot-gallery-style")) return;
-    var st = document.createElement("style");
-    st.id = "w2p-shot-gallery-style";
-    st.textContent = [
-      ".tut-shot-fold { margin-top: 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); overflow: hidden; }",
-      ".tut-shot-summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; font-size: 13px; font-weight: 600; color: var(--primary); user-select: none; transition: background-color 120ms ease; }",
-      ".tut-shot-summary::-webkit-details-marker { display: none; }",
-      ".tut-shot-summary:hover { background: var(--primary-soft); }",
-      ".tut-shot-summary-left { display: inline-flex; align-items: center; gap: 7px; }",
-      ".tut-shot-chev { width: 14px; height: 14px; flex-shrink: 0; transition: transform 160ms ease; }",
-      ".tut-shot-fold[open] .tut-shot-chev { transform: rotate(90deg); }",
-      ".tut-shot-hint { font-size: 11.8px; font-weight: 500; color: var(--muted); }",
-      ".tut-shot-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 12px; border-top: 1px solid var(--border); background: var(--surface-alt); }",
-      ".tut-shot-card { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); cursor: zoom-in; text-align: left; transition: border-color 120ms ease, transform 120ms ease; }",
-      ".tut-shot-card:hover { border-color: var(--primary); transform: translateY(-1px); }",
-      ".tut-shot-thumb-wrap { width: 100%; aspect-ratio: 16 / 10; border-radius: 6px; overflow: hidden; background: var(--surface-inset); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; }",
-      ".tut-shot-thumb { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; display: block; }",
-      ".tut-shot-cap { font-size: 12.2px; font-weight: 600; color: var(--text-secondary); line-height: 1.4; }",
-      ".tut-lb-backdrop { position: fixed; inset: 0; z-index: 12000; background: rgba(10, 14, 20, 0.84); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); display: none; align-items: center; justify-content: center; padding: 20px; }",
-      ".tut-lb-backdrop.open { display: flex; }",
-      ".tut-lb-dialog { max-width: min(980px, 96vw); max-height: 92vh; width: auto; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 13px; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 24px 60px rgba(0,0,0,0.45); }",
-      ".tut-lb-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--surface-alt); }",
-      ".tut-lb-title { font-size: 13.8px; font-weight: 650; color: var(--text); }",
-      ".tut-lb-stage { padding: 14px; display: flex; align-items: center; justify-content: center; background: #0B0E13; min-height: 220px; overflow: auto; }",
-      ".tut-lb-img { max-width: 100%; max-height: 70vh; width: auto; height: auto; border-radius: 6px; display: block; }",
-      ".tut-lb-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--border); background: var(--surface-alt); }",
-      ".tut-lb-counter { font-size: 12.5px; font-weight: 600; color: var(--muted); }",
-      "@media (max-width: 680px) { .tut-shot-grid { grid-template-columns: minmax(0, 1fr); } }"
-    ].join("\n");
-    document.head.appendChild(st);
-  }
-
-  function ensureLightbox() {
-    if (lightboxEl) return lightboxEl;
-    var el = document.createElement("div");
-    el.className = "tut-lb-backdrop";
-    el.id = "w2p-shot-lightbox";
-    el.setAttribute("role", "dialog");
-    el.setAttribute("aria-modal", "true");
-    el.innerHTML =
-      '<div class="tut-lb-dialog">' +
-      '  <div class="tut-lb-head">' +
-      '    <span class="tut-lb-title" id="w2p-lb-title"></span>' +
-      '    <button type="button" class="btn btn-sm" id="w2p-lb-close" aria-label="Close">×</button>' +
-      '  </div>' +
-      '  <div class="tut-lb-stage"><img class="tut-lb-img" id="w2p-lb-img" alt=""></div>' +
-      '  <div class="tut-lb-foot">' +
-      '    <button type="button" class="btn btn-sm" id="w2p-lb-prev">← 上一张</button>' +
-      '    <span class="tut-lb-counter" id="w2p-lb-counter">1 / 4</span>' +
-      '    <button type="button" class="btn btn-primary btn-sm" id="w2p-lb-next">下一张 →</button>' +
-      '  </div>' +
-      '</div>';
-    document.body.appendChild(el);
-
-    el.addEventListener("click", function (ev) {
-      if (ev.target === el) closeLightbox();
-    });
-    el.querySelector("#w2p-lb-close").addEventListener("click", closeLightbox);
-    el.querySelector("#w2p-lb-prev").addEventListener("click", function () {
-      openLightbox((currentIdx - 1 + SHOTS.length) % SHOTS.length);
-    });
-    el.querySelector("#w2p-lb-next").addEventListener("click", function () {
-      openLightbox((currentIdx + 1) % SHOTS.length);
-    });
-    document.addEventListener("keydown", function (ev) {
-      if (!lightboxEl || !lightboxEl.classList.contains("open")) return;
-      if (ev.key === "Escape") closeLightbox();
-      else if (ev.key === "ArrowLeft") openLightbox((currentIdx - 1 + SHOTS.length) % SHOTS.length);
-      else if (ev.key === "ArrowRight") openLightbox((currentIdx + 1) % SHOTS.length);
-    });
-    lightboxEl = el;
-    return el;
-  }
-
-  function openLightbox(idx) {
-    currentIdx = Math.max(0, Math.min(SHOTS.length - 1, idx));
-    var el = ensureLightbox();
-    var item = SHOTS[currentIdx];
-    var en = isEn();
-    el.querySelector("#w2p-lb-title").textContent = en ? item.en : item.zh;
-    var img = el.querySelector("#w2p-lb-img");
-    img.src = item.src;
-    img.alt = en ? item.en : item.zh;
-    el.querySelector("#w2p-lb-counter").textContent = (currentIdx + 1) + " / " + SHOTS.length;
-    el.querySelector("#w2p-lb-prev").textContent = en ? "← Prev" : "← 上一张";
-    el.querySelector("#w2p-lb-next").textContent = en ? "Next →" : "下一张 →";
-    el.classList.add("open");
-  }
-
-  function closeLightbox() {
-    if (lightboxEl) lightboxEl.classList.remove("open");
-  }
-
-  function populateContainer(detailsEl) {
-    if (!detailsEl || detailsEl.dataset.shotsMounted === "1") return;
-    detailsEl.dataset.shotsMounted = "1";
-    var grid = document.createElement("div");
-    grid.className = "tut-shot-grid";
-    SHOTS.forEach(function (item, idx) {
-      var btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "tut-shot-card";
-      btn.setAttribute("data-shot-idx", String(idx));
-      btn.innerHTML =
-        '<div class="tut-shot-thumb-wrap"><img class="tut-shot-thumb" loading="lazy" alt=""></div>' +
-        '<span class="tut-shot-cap"></span>';
-      var img = btn.querySelector("img");
-      img.src = item.src;
-      img.alt = item.zh;
-      var cap = btn.querySelector(".tut-shot-cap");
-      cap.textContent = item.zh;
-      btn.addEventListener("click", function () {
-        openLightbox(idx);
-      });
-      grid.appendChild(btn);
-    });
-    detailsEl.appendChild(grid);
-  }
-
-  function mountAll() {
-    injectStyles();
-    var nodes = document.querySelectorAll("[data-gemini-shot-gallery]");
-    for (var i = 0; i < nodes.length; i++) {
-      populateContainer(nodes[i]);
-    }
-  }
-
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", mountAll);
-  } else {
-    mountAll();
-  }
-
-  global.WebAI2PCGeminiShots = {
-    SHOTS: SHOTS,
-    openLightbox: openLightbox,
-    mountAll: mountAll
   };
 })(typeof window !== "undefined" ? window : globalThis);

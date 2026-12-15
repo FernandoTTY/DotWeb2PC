@@ -24,6 +24,7 @@ import os
 from pathlib import Path
 import platform
 import posixpath
+import random
 import re
 import secrets
 import shutil
@@ -134,24 +135,21 @@ SRVUS_PINNED_KNOWN_HOSTS: Tuple[str, ...] = (
     "srv.us ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIpS9PVjoJ6ZkrOkE7+kwipzwk658AP53s2u2LyZGniR",
 )
 
-VPS_SSH_MANDATORY_OPTIONS: Tuple[str, ...] = (
-    "-o",
-    "BatchMode=yes",
-    "-o",
-    "ConnectTimeout=10",
-    "-o",
-    "ServerAliveInterval=10",
-    "-o",
-    "ServerAliveCountMax=2",
-    "-o",
-    "TCPKeepAlive=yes",
-    "-o",
-    "ExitOnForwardFailure=yes",
-    "-o",
-    "StrictHostKeyChecking=accept-new",
-    "-o",
-    f"Ciphers={SSH_MODERN_CIPHERS}",
-)
+
+def _vps_ssh_options(interval: int = 10, count: int = 2) -> Tuple[str, ...]:
+    return (
+        "-o", "BatchMode=yes",
+        "-o", "ConnectTimeout=10",
+        "-o", f"ServerAliveInterval={interval}",
+        "-o", f"ServerAliveCountMax={count}",
+        "-o", "TCPKeepAlive=yes",
+        "-o", "ExitOnForwardFailure=yes",
+        "-o", "StrictHostKeyChecking=accept-new",
+        "-o", f"Ciphers={SSH_MODERN_CIPHERS}",
+    )
+
+
+VPS_SSH_MANDATORY_OPTIONS = _vps_ssh_options()
 
 
 def _popen_flags() -> int:
@@ -2465,6 +2463,54 @@ _CADDY_COSMOS_SECURITY_MATCHERS = (
 )
 
 
+# Never infer a remote conflict from a *local* "bind: Address already in use".
+_VPS_REMOTE_FORWARD_FAILED = re.compile(
+    r"\bremote(?:\s+port)?\s+forward(?:ing)?(?:\s+request)?\s+(?:fail(?:ed|ure)|denied|refused)\b"
+    r"|\b(?:cannot|could not|failed to)\s+(?:bind|listen on|request|set up)\s+(?:the\s+)?remote\s+(?:port|forward|listener)\b"
+    r"|\bremote\s+(?:port|listener|bind)\b[^\r\n]{0,96}\baddress already in use\b",
+    re.IGNORECASE,
+)
+VPS_SSHD_HEARTBEAT = ("ClientAliveInterval 15", "ClientAliveCountMax 3")
+
+
+def is_vps_remote_forward_failure(error: str) -> bool:
+    """OpenSSH reports a refused forward for both port conflicts and policy denials."""
+    return bool(_VPS_REMOTE_FORWARD_FAILED.search(_ANSI_ESCAPE_RE.sub("", error)))
+
+
+def vps_ssh_retry_delay(failures: int, *, forward_failed: bool) -> float:
+    """Jitter every retry, including at the cap. The first two bind waits span at least 45s."""
+    base, cap = (15, 300) if forward_failed else (5, 60)
+    nominal = base * (1 << min(6, max(0, failures - 1)))
+    return random.uniform(min(nominal, cap * 0.8), min(nominal * 1.2, cap))
+
+
+def generate_vps_sshd_snippet(ssh_user: str = "dotmcp") -> str:
+    """For the VPS administrator, never executed by the restricted tunnel account."""
+    if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*", ssh_user):
+        raise ValueError("Expected a single literal SSH tunnel user")
+    return f"Match User {ssh_user}\n" + "".join(f"    {line}\n" for line in VPS_SSHD_HEARTBEAT)
+
+
+def vps_forward_failure_hint(port: int, consecutive: int) -> str:
+    note = f"远端端口 {int(port)} 转发失败，可能被旧 SSH 会话占用；也请检查其他监听及 PermitListen。"
+    if consecutive >= 3:
+        note += (
+            "若 VPS 未启用心跳，僵尸会话可能长期占用端口。请管理员在隧道用户的 Match User 段设置 "
+            + " / ".join(VPS_SSHD_HEARTBEAT)
+            + "（仅新会话生效）。sudoedit /etc/ssh/sshd_config && sudo sshd -t && sudo systemctl reload ssh（或 sshd）"
+        )
+    return note
+
+
+def _vps_alive_setting(name: str, default: int, minimum: int, maximum: int) -> int:
+    try:
+        value = int(os.environ.get(name, ""))
+    except ValueError:
+        return default
+    return value if minimum <= value <= maximum else default
+
+
 def build_vps_ssh_reverse_tunnel_cmd(
     ssh_target: str,
     remote_bind_port: int,
@@ -2480,7 +2526,14 @@ def build_vps_ssh_reverse_tunnel_cmd(
         ssh_bin,
         "-N",
         "-T",
-        *VPS_SSH_MANDATORY_OPTIONS,
+        *_vps_ssh_options(
+            _vps_alive_setting("COSMOS_VPS_SERVER_ALIVE_INTERVAL", 10, 5, 120),
+            _vps_alive_setting("COSMOS_VPS_SERVER_ALIVE_COUNT_MAX", 2, 1, 10),
+        ),
+        # The supervisor must own a dedicated foreground SSH connection.
+        "-o", "ControlMaster=no",
+        "-o", "ControlPath=none",
+        "-o", "ConnectionAttempts=1",
         "-p",
         str(int(ssh_port)),
     ]
@@ -2504,6 +2557,8 @@ def generate_vps_caddy_snippet(domain: str, remote_port: int = 18096) -> str:
         clean_host = urlsplit(clean_host).netloc or clean_host
     clean_host = clean_host.strip("/") or "mcp.example.com"
     r_port = int(remote_port)
+    # Keep CLI stdout/JSON a valid Caddyfile, not a mixture of two config formats.
+    sshd_guide = "".join(f"# {line}\n" for line in generate_vps_sshd_snippet().splitlines())
     return (
         f"{clean_host} {{\n"
         "    encode gzip\n"
@@ -2517,6 +2572,9 @@ def generate_vps_caddy_snippet(domain: str, remote_port: int = 18096) -> str:
         "        header_up X-Cosmos-Client-IP {remote_host}\n"
         "    }\n"
         "}\n"
+        "\n# SSH -R only: VPS administrator, merge into /etc/ssh/sshd_config (not Caddy).\n"
+        "# Replace dotmcp with the restricted tunnel user; check sshd -t before reloading.\n"
+        f"{sshd_guide}"
     )
 
 

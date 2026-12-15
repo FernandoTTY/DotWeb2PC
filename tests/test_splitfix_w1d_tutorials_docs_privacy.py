@@ -27,7 +27,9 @@ def test_open_page_auth_and_appearance_catalog_and_guides_aligned() -> None:
     """Verify 6th settings category `auth` (`#settings/auth`) and `appearance` across catalog, skills, and guides."""
     assert "auth" in tutorials_catalog.ALLOWED_STUDIO_PAGE_KEYS
     assert "appearance" in tutorials_catalog.ALLOWED_STUDIO_PAGE_KEYS
-    assert set(tutorials_catalog._STUDIO_PAGE_MAP.keys()) == set(tutorials_catalog.ALLOWED_STUDIO_PAGE_KEYS)
+    assert set(tutorials_catalog._STUDIO_PAGE_MAP.keys()) == {
+        k.replace("-", "_") for k in tutorials_catalog.ALLOWED_STUDIO_PAGE_KEYS
+    }
 
     for raw_key in ("auth", "#settings/auth", "/#settings/auth", "settings/auth"):
         resolved = tutorials_catalog.resolve_local_studio_page(raw_key, port=18961)
@@ -35,9 +37,14 @@ def test_open_page_auth_and_appearance_catalog_and_guides_aligned() -> None:
         assert resolved["url"] == "http://127.0.0.1:18961/#settings/auth"
         assert resolved["guide_topic"] in tutorials_catalog.CANONICAL_GUIDE_TOPICS
 
+    resolved_dot = tutorials_catalog.resolve_local_studio_page("claude-dot", port=18961)
+    assert resolved_dot["canonical_page"] == "claude-dot"
+    assert resolved_dot["url"] == "http://127.0.0.1:18961/#settings/claude-dot"
+
     deep_links = tutorials_catalog.build_studio_deep_links(18961)
     assert deep_links["auth"] == "http://127.0.0.1:18961/#settings/auth"
     assert deep_links["appearance"] == "http://127.0.0.1:18961/#settings/appearance"
+    assert deep_links["claude-dot"] == "http://127.0.0.1:18961/#settings/claude-dot"
 
     opened: List[str] = []
     res_open = tutorials_catalog.open_local_studio_page_safely(
@@ -51,17 +58,18 @@ def test_open_page_auth_and_appearance_catalog_and_guides_aligned() -> None:
         assert opened == ["http://127.0.0.1:18961/#settings/auth"]
 
     overview_md = tutorials_catalog.get_tutorial_guide("overview", port=18961)["markdown"]
-    assert "左侧含 6 个分类页签" in overview_md
+    assert "左侧有 7 个分类页签" in overview_md
     assert "左侧含 5 个分类页签" not in overview_md
     assert "`鉴权与凭据`（`#settings/auth`）" in overview_md
+    assert "`模型与 Dot 插件`（`#settings/claude-dot`）" in overview_md
+    assert "调整传话模型与多号池" not in overview_md
+    assert "多号池" in overview_md
 
     pub_md = tutorials_catalog.render_public_tutorials_markdown()
-    assert "左侧含 6 个分类页签" in pub_md
+    assert "左侧有 7 个分类页签" in pub_md
     assert "#settings/auth" in pub_md
 
     for rel_path in (
-        "host_skills/SKILL.md",
-        "host_skills/webai2pc-setup-tutorial/SKILL.md",
         "docs/AI_SETUP_GUIDE.md",
         "docs/en/AI_SETUP_GUIDE.md",
     ):
@@ -69,10 +77,18 @@ def test_open_page_auth_and_appearance_catalog_and_guides_aligned() -> None:
         assert '"auth"' in text, f"Missing 'auth' in {rel_path}"
         assert '"appearance"' in text, f"Missing 'appearance' in {rel_path}"
 
+    for skill_rel in (
+        "host_skills/SKILL.md",
+        "host_skills/webai2pc-setup-tutorial/SKILL.md",
+    ):
+        skill_txt = (REPO_ROOT / skill_rel).read_text(encoding="utf-8")
+        assert "DotWeb2PC" in skill_txt, f"Missing 'DotWeb2PC' in {skill_rel}"
+        assert "ChatGPT Work" in skill_txt, f"Missing 'ChatGPT Work' in {skill_rel}"
+        assert "@DotWeb2PC" in skill_txt, f"Missing '@DotWeb2PC' in {skill_rel}"
+        assert "pc_get_status" in skill_txt, f"Missing 'pc_get_status' in {skill_rel}"
+
     tut_skill = (REPO_ROOT / "host_skills/webai2pc-setup-tutorial/SKILL.md").read_text(encoding="utf-8")
-    assert "#settings/auth" in tut_skill
-    assert "#settings/appearance" in tut_skill
-    assert "左侧六分类设置中心" in tut_skill
+    assert 'pc_get_status(guide="chatgpt_dot")' in tut_skill
     assert "左侧五分类设置中心" not in tut_skill
 
 
@@ -93,6 +109,25 @@ def test_tutorials_html_anti_share_visible_and_studio_v2_labels() -> None:
         "首屏右上角",
     ):
         assert legacy_tab not in tut_html, f"Found stale Studio 1.0 label {legacy_tab!r} in tutorials.html"
+
+    assert "不保存密码或 Cookie" not in tut_html
+    # Verify updated 6-step local-Agent + multi-account pool structure
+    for required_tut_frag in (
+        'id="mod-local-agent"',
+        'id="mod-pool"',
+        "0 / 6",
+        'max="6"',
+        "多号池",
+        "每个号都要单独授权",
+        "由浏览器自身保留会话与 Cookie",
+        "不保存明文密码",
+        "API 模式通过 crypto_box",
+        "加密保存令牌与可选 Cookie",
+        "dotctl retry",
+        "Windows 工具链桥接",
+        'href="/"',
+    ):
+        assert required_tut_frag in tut_html, f"Missing updated tutorial fragment {required_tut_frag!r} in tutorials.html"
 
 
 def test_security_uninstall_js_selectors_bilingual_copy_guard_and_state_paths() -> None:
@@ -255,8 +290,9 @@ console.log(JSON.stringify({
     assert out["authRotText"] == "开启 / 更换路径"
     assert out["gwDisDisplay"] == "inline-flex"
     assert out["authDisDisplay"] == "inline-flex"
-    assert "开启 / 更换路径" in str(out["tutStripText"])
-    assert "cmcp_*" in str(out["tutStripText"])
+    assert "DotWeb2PC" in str(out["tutStripText"])
+    assert "更换私密路径" in str(out["tutStripText"])
+    assert "鉴权与凭据" in str(out["tutStripText"])
 
 
 def test_bilingual_docs_and_privacy_statements_aligned() -> None:

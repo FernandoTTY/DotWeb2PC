@@ -21,6 +21,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import threading
 import time
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 from urllib.parse import urlsplit
@@ -120,8 +121,11 @@ from cosmos_mcp.launcher.cf_workers_gateway import (
 )
 from cosmos_mcp.launcher.cli import resolve_default_workspace
 from cosmos_mcp.launcher.tunnels import vps_node_secret_path
-from cosmos_mcp.protocol.skill_renderer import build_server_instructions
 from cosmos_mcp.studio.routes import StandaloneOAuthProvider, mount_standalone_status_ui
+
+
+_DOT_TOKEN_AUTO_REFRESH_INITIAL_DELAY_SEC = 120.0
+_DOT_TOKEN_AUTO_REFRESH_INTERVAL_SEC = 1200.0
 
 
 def _serialize_tool_result_for_rpc(raw_out: Any) -> Any:
@@ -1930,6 +1934,101 @@ def create_standalone_app(
         app.state.gateway_sync_hook_box[0] = lambda force=False: _sync_public_url_from_cfg(None, force=bool(force))
 
     policy.add_policy_listener(_sync_public_url_from_cfg)
+    def _schedule_dot_pool_startup_restore() -> threading.Thread:
+        def _worker() -> None:
+            lgr = logging.getLogger("cosmos_mcp.launcher.dot_pool")
+            try:
+                from cosmos_mcp.core import dot_account_pool
+
+                res = dot_account_pool.restore_active_browser(state_root, only_if_enabled=True)
+                if isinstance(res, dict) and not res.get("skipped"):
+                    lgr.info(
+                        "Dot pool startup restore finished (restored=%s, launched=%s, account_id=%s): %s",
+                        res.get("restored"),
+                        res.get("launched"),
+                        res.get("account_id") or "",
+                        res.get("message") or "",
+                    )
+            except Exception:
+                lgr.warning("Dot pool startup restore failed; continuing server startup", exc_info=True)
+
+        thread = threading.Thread(
+            target=_worker,
+            name="dot-pool-startup-restore",
+            daemon=True,
+        )
+        thread.start()
+        return thread
+
+    def _start_dot_token_auto_refresh_task() -> asyncio.Task[None]:
+        async def _loop() -> None:
+            lgr = logging.getLogger("cosmos_mcp.launcher.dot_pool")
+
+            def _run_once() -> Optional[Dict[str, Any]]:
+                from cosmos_mcp.core import dot_account_pool
+
+                status = dot_account_pool.get_pool_status(state_root)
+                settings = status.get("settings") if isinstance(status, dict) else {}
+                if not isinstance(settings, dict) or not bool(settings.get("auto_refresh_tokens", True)):
+                    return None
+                return dot_account_pool.auto_refresh_expiring_tokens(state_root)
+
+            try:
+                delay = max(0.0, float(_DOT_TOKEN_AUTO_REFRESH_INITIAL_DELAY_SEC))
+                if delay > 0:
+                    await asyncio.sleep(delay)
+                while True:
+                    try:
+                        res = await asyncio.to_thread(_run_once)
+                        if isinstance(res, dict) and (res.get("refreshed") or res.get("failed")):
+                            lgr.info(
+                                "Dot token auto-refresh cycle finished (checked=%s, refreshed=%s, failed=%s)",
+                                res.get("checked", 0),
+                                len(res.get("refreshed") or ()),
+                                len(res.get("failed") or ()),
+                            )
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception:
+                        lgr.warning("Dot token auto-refresh cycle failed; will retry on next interval", exc_info=True)
+                    interval = max(1.0, float(_DOT_TOKEN_AUTO_REFRESH_INTERVAL_SEC))
+                    await asyncio.sleep(interval)
+            except asyncio.CancelledError:
+                return
+
+        return asyncio.create_task(_loop(), name="dot-token-auto-refresh")
+
+    _orig_lifespan = getattr(app.router, "lifespan_context", None)
+
+    @contextlib.asynccontextmanager
+    async def _standalone_lifespan(starlette_app: Starlette):
+        token_refresh_task: Optional[asyncio.Task[None]] = None
+        if _orig_lifespan is not None:
+            async with _orig_lifespan(starlette_app) as lifespan_state:
+                starlette_app.state.dot_pool_restore_thread = _schedule_dot_pool_startup_restore()
+                token_refresh_task = _start_dot_token_auto_refresh_task()
+                starlette_app.state.dot_token_auto_refresh_task = token_refresh_task
+                try:
+                    yield lifespan_state
+                finally:
+                    if token_refresh_task is not None and not token_refresh_task.done():
+                        token_refresh_task.cancel()
+                        with contextlib.suppress(asyncio.CancelledError):
+                            await token_refresh_task
+        else:
+            starlette_app.state.dot_pool_restore_thread = _schedule_dot_pool_startup_restore()
+            token_refresh_task = _start_dot_token_auto_refresh_task()
+            starlette_app.state.dot_token_auto_refresh_task = token_refresh_task
+            try:
+                yield
+            finally:
+                if token_refresh_task is not None and not token_refresh_task.done():
+                    token_refresh_task.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await token_refresh_task
+
+    app.router.lifespan_context = _standalone_lifespan
+
     drain_ctrl = _WorkerDrainController(state_root, pid=os.getpid())
     app.add_middleware(_WorkerDrainAsgiMiddleware, drain_ctrl=drain_ctrl)
     app.state.drain_controller = drain_ctrl
@@ -1944,6 +2043,7 @@ def create_jsonrpc_lite_server(
     state_dir: str = "", host: str = "127.0.0.1", port: int = 8096,
     workspace: str = "", tier: str = "", prefix: str = "pc", tool_prefix: str = "",
     device_label: str = "", toolset_profile: str = "", enabled_packs: Any = None,
+    prompt_profile: str = "",
 ) -> JsonRpcLiteServer:
     """Assemble lightweight stdlib HTTP JSON-RPC 2.0 server (`JsonRpcLiteServer`) over `KernelDispatcher`."""
     state_root = resolve_state_root(cli_state_dir=state_dir)
@@ -1981,6 +2081,7 @@ def create_jsonrpc_lite_server(
         tool_prefix=eff_tool_prefix,
         cfg_path=cfg_path, state_root=state_root,
         auth_path=Path(creds["auth_path"]), toolset_profile=toolset_profile,
+        prompt_profile=prompt_profile,
         eff_prefix=slot_prefix, device_label=resolve_device_label(eff_tool_prefix, device_label),
         enabled_packs=enabled_packs, guard=guard,
         on_workspace_policy_change=lambda roots, restrict, tk: _sync_guard_workspace_policy(
@@ -2007,9 +2108,8 @@ def create_jsonrpc_lite_server(
         host=host,
         port=port,
         auth_secret=str(creds["local_api_token"]),
-        server_name=f"cosmos_{srv_tp}_mcp" if srv_tp != "pc" else "cosmos_mcp",
+        server_name=f"DotWeb2PC_{srv_tp}" if srv_tp != "pc" else "DotWeb2PC",
         server_version=PRODUCT_VERSION,
-        instructions_fn=lambda ro: build_server_instructions(dispatcher, policy, readonly_only=ro),
     )
 
 

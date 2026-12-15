@@ -1,9 +1,8 @@
 """Legacy local client config cleanup & CLI compatibility helper.
 
 Product positioning note:
-- Cosmos MCP exclusively targets **Web Google Gemini (Task Mode + Mobile App)** and
-  **Web ChatGPT (Workspace `/mcp` + Personal `/mcp/readonly`)** via remote HTTPS OAuth 2.1 connectors,
-  rather than local desktop IDE/CLI config injection.
+- DotWeb2PC targets ChatGPT Dot over HTTPS with OAuth 2.1.
+  Access is scoped by local policy and the selected /mcp or /mcp/readonly endpoint.
 - During normal web-connector startup and Studio operation, zero local desktop client configs are touched.
 - Function signatures in this module (`DESKTOP_CLIENT_SPECS`, `detect_installed_clients`, `strip_jsonc`,
   `bind_desktop_clients`, `unbind_desktop_clients`) are preserved strictly for `doctor`/`uninstall` cleanup
@@ -45,7 +44,6 @@ DESKTOP_CLIENT_SPECS: Dict[str, DesktopClientSpec] = {
     "windsurf": DesktopClientSpec("windsurf", "Windsurf", "json", "mcpServers", "http"),
     "vscode": DesktopClientSpec("vscode", "VS Code", "json", "servers", "http"),
     "codex": DesktopClientSpec("codex", "Codex CLI", "toml", "mcp_servers", "http"),
-    "gemini_cli": DesktopClientSpec("gemini_cli", "Gemini CLI", "json", "mcpServers", "http"),
     "antigravity": DesktopClientSpec("antigravity", "Antigravity", "json", "mcpServers", "http"),
 }
 
@@ -64,9 +62,6 @@ _CLIENT_ALIASES: Dict[str, str] = {
     "vs_code": "vscode",
     "codex": "codex",
     "openai-codex": "codex",
-    "gemini": "gemini_cli",
-    "gemini-cli": "gemini_cli",
-    "gemini_cli": "gemini_cli",
     "antigravity": "antigravity",
     "agy": "antigravity",
 }
@@ -110,8 +105,6 @@ def resolve_client_config_path(
         return appdata / "Code" / "User" / "mcp.json"
     if cid == "codex":
         return home / ".codex" / "config.toml"
-    if cid == "gemini_cli":
-        return home / ".gemini" / "settings.json"
     if cid == "antigravity":
         return home / ".gemini" / "antigravity" / "mcp_config.json"
     raise ValueError(f"Unsupported desktop client `{client_id}` (expected one of {', '.join(DESKTOP_CLIENT_SPECS)}).")
@@ -134,13 +127,6 @@ def detect_installed_clients(
         )
         if cid == "claude_code":
             if cfg_p.is_file() or (cfg_p.parent / ".claude").is_dir():
-                installed.append(cid)
-        elif cid == "gemini_cli":
-            if (
-                cfg_p.is_file()
-                or (cfg_p.parent / "oauth_creds.json").is_file()
-                or (home_dir is None and shutil.which("gemini") is not None)
-            ):
                 installed.append(cid)
         else:
             if cfg_p.is_file() or cfg_p.parent.is_dir():
@@ -727,11 +713,6 @@ def _build_json_entry(
         if headers:
             doc["headers"] = headers
         return doc
-    if spec.client_id == "gemini_cli":
-        doc = {"httpUrl": mcp_url}
-        if headers:
-            doc["headers"] = headers
-        return doc
     if spec.client_id == "windsurf":
         doc = {"serverUrl": mcp_url}
         if headers:
@@ -960,6 +941,8 @@ def unbind_desktop_clients(
     for rec_key, rec in target_records:
         cid = str(rec.get("client_id") or "")
         spec = DESKTOP_CLIENT_SPECS.get(cid)
+        if cid == "gemini_cli":  # Uninstall historical ledger entries only; never discover or bind.
+            spec = DesktopClientSpec(cid, "", "json", "mcpServers", "http")
         if spec is None:
             continue
         cfg_path = Path(str(rec.get("config_path") or ""))

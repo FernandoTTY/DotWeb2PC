@@ -288,7 +288,7 @@
       tutStrip.className = "callout callout-info";
       tutStrip.style.cssText = "margin:0 0 12px;font-size:12.5px;line-height:1.55;";
       tutStrip.textContent =
-        "保密提示：点击复制的连接地址、快速配置文本与 6 位配对码仅限粘贴到您本人的 Gemini / ChatGPT 账号，请勿发往微信群、公开论坛、GitHub Issue 或截图外传；如不慎外发，请立即回控制台点击「开启 / 更换路径」作废旧链接，并前往「设置 -> 鉴权与凭据 -> 专用访问密钥」吊销已签发的 cmcp_* 密钥。";
+        "保密提示：DotWeb2PC 的连接地址仅供本人连接 ChatGPT Dot。配对码只在授权页填写，专用密钥只在服务端的 Secrets 中填写，请勿发进聊天或分享截图。若有泄露，请回到本机控制台更换私密路径，并在「设置 → 鉴权与凭据」撤销相关授权和密钥。";
       tutMain.insertBefore(tutStrip, tutMain.firstChild);
     }
     bindEndpointSecretFallbackControls();

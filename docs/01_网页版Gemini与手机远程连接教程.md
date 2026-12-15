@@ -25,9 +25,9 @@
    - **直达地址（推荐）**：直接打开 [https://gemini.google.com/customize/connectors](https://gemini.google.com/customize/connectors)
    - **手动点击路径**：打开网页版 Gemini -> 点击左下角菜单 -> 在 `Preferences` 下点击 **`Personal Intelligence`** -> 点击 **`Connected Apps`**，即可进入 `Connectors` 页面。
 
-   | 第 1 步：左下角菜单进入 `Personal Intelligence` | 第 2 步：点击 `Connected Apps` |
-   | :-: | :-: |
-   | ![步骤 1：点击 Personal Intelligence](../assets/tutorials/gemini-step1-personal-intelligence.png) | ![步骤 2：点击 Connected Apps](../assets/tutorials/gemini-step2-connected-apps.png) |
+   | 进入 `Personal Intelligence` 后点击 `Connected Apps` |
+   | :-: |
+   | [../assets/tutorials/gemini-step2-connected-apps.png] |
 
 2. **点击 `+ Custom` 并粘贴地址**：
    - 在 `Connectors` 页面右上角点击 **`+ Custom`**。
@@ -101,6 +101,7 @@ cosmos-mcp start --workspace D:\Projects\my-app
 # Cloudflare Named Tunnel 固定域名（SHA-256 校验 cloudflared + 443 TLS/HTTP2）
 cosmos-mcp start --mode cloudflare_token --tunnel-token <粘贴你的TOKEN> --public-url https://mcp.example.com --autostart
 
+# 请管理员先在隧道用户的 sshd_config Match User 段设置 ClientAliveInterval 15 与 ClientAliveCountMax 3，见排障手册第 3 节。
 # 自有 VPS SSHv2 加密反向隧道
 cosmos-mcp start --mode vps --vps-ssh user@vps.example.com --vps-remote-port 18096 --public-url https://mcp.example.com --autostart
 

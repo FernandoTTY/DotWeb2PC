@@ -200,6 +200,23 @@ def select_impacted_test_files(changed_paths: Iterable[str], root: Path = REPO_R
         if rel.startswith("tests/test_") and rel.endswith(".py"):
             _add(rel)
             continue
+        if rel.startswith("docs/") or rel in (
+            "README.md", "README_CN.md", "README_EN.md", "COMPATIBILITY.md",
+            "PRIVACY.md", "PRIVACY_EN.md", "SECURITY.md", "SECURITY_EN.md",
+        ):
+            _add("tests/test_seo_geo_discoverability_docs.py", "tests/test_splitfix_w1d_tutorials_docs_privacy.py",
+                 "tests/test_holistic_core_ctx_rev_ui.py", "tests/test_mindboard_studio_ui.py")
+        if rel in ("src/cosmos_mcp/core/tutorials_catalog.py", "src/cosmos_mcp/studio/static/index.html",
+                   "src/cosmos_mcp/studio/static/tutorials.html"):
+            _add("tests/test_ai_accessible_tutorials.py", "tests/test_splitfix_w1d_tutorials_docs_privacy.py",
+                 "tests/test_s4_studio_launcher.py")
+        if rel in ("src/cosmos_mcp/studio/static/index.html", "src/cosmos_mcp/studio/static/studio.js"):
+            _add("tests/test_dogma_studio_conn_fixes.py", "tests/test_s8_v11_features.py",
+                 "tests/test_multigw_studio_ui.py", "tests/test_holistic_core_ctx_rev_ui.py",
+                 "tests/test_mindboard_studio_ui.py")
+        if rel == "src/cosmos_mcp/bundled/dot_agent/dotctl.py":
+            _add("tests/test_dotctl_api_concurrency_fixes.py", "tests/test_claude_models_and_dot_plugin.py",
+                 "tests/test_dot_account_pool.py", "tests/test_dot_pool_session_persistence.py")
         if rel == "src/cosmos_mcp/studio/routes.py":
             _add(
                 "tests/test_single_writer_and_poll.py",

@@ -287,20 +287,53 @@ def test_get_status_navigation_guides_and_index_html_alignment(
     for exact_ui_term in ("只读", "仅改文件", "工作区开发", "全盘开发", "以只读参考目录添加", "修改撤回", "回收箱"):
         assert exact_ui_term in md_perm, f"Missing UI label {exact_ui_term!r} in permissions guide"
 
+    # 3b) `guide="chatgpt_dot"` describes the local Agent deployment flow and 7-feature Dot plugin
+    res_dot, err_dot = asyncio.run(dispatcher.call_tool_raw("pc_get_status", {"guide": "chatgpt_dot"}))
+    assert not err_dot and res_dot["guide_topic"] == "chatgpt_dot"
+    md_dot = res_dot["tutorial_markdown"]
+    for dot_term in ("本地 Agent", "Claude Code", "Codex", "连接指令", "Windows 工具链桥接", "同步插件"):
+        assert dot_term in md_dot, f"Missing {dot_term!r} in chatgpt_dot guide"
+
+    # 3c) `guide="dot_pool"` (and aliases) returns multi-account pool guide with per-account auth & Safari notes
+    for pool_alias in ("dot_pool", "pool", "accounts", "multi_account"):
+        res_pool, err_pool = asyncio.run(dispatcher.call_tool_raw("pc_get_status", {"guide": pool_alias}))
+        assert not err_pool and res_pool["ok"] is True
+        assert res_pool["guide_topic"] == "dot_pool"
+        md_pool = res_pool["tutorial_markdown"]
+        assert "不保存密码或 Cookie" not in md_pool
+        for pool_term in (
+            "多号池",
+            "由浏览器自身保留会话与 Cookie",
+            "不保存明文密码",
+            "API 模式通过 `core/crypto_box.py`",
+            "加密保存 Access Token 及可选会话 Cookie",
+            "每个号都要单独",
+            "dotctl retry",
+            "DOTWEB2PC_STUDIO_URL",
+            "Safari",
+        ):
+            assert pool_term in md_pool, f"Missing {pool_term!r} in dot_pool guide"
+
     # 4) `guide="all"` merges all topics cleanly
     res_all, err_all = asyncio.run(dispatcher.call_tool_raw("pc_get_status", {"guide": "all"}))
     assert not err_all and res_all["guide_topic"] == "all"
     md_all = res_all["tutorial_markdown"]
     for expected_fragment in (
         "#settings/gateways",
+        "#settings/auth",
         "#settings/runtime",
+        "#settings/claude-dot",
         "#settings/tools",
         "#settings/skills",
-        "#settings/appearance",
+        "#settings/usage",
         "/tutorials",
-        "Always allow",
+        "DotWeb2PC",
+        "ChatGPT Work",
+        "@DotWeb2PC",
         "/mcp/readonly",
         "16 -> 18",
+        "多号池",
+        "dotctl retry",
     ):
         assert expected_fragment in md_all
 
@@ -491,7 +524,7 @@ def test_public_tutorials_md_llms_txt_zero_leak_and_static_brand_svgs(tmp_path: 
             assert r_pub.status_code == 200, (ep_path, r_pub.status_code, r_pub.text)
             assert r_pub.headers["content-type"].startswith("text/markdown")
             body = r_pub.text
-            assert "WebAI2PC" in body
+            assert "DotWeb2PC" in body
             assert "Cloudflare 专属固定网关" in body
             assert str(ws_dir) not in body
             assert ws_dir.name not in body
@@ -564,12 +597,15 @@ def test_tutorial_zero_divergence_and_overwrite_guard() -> None:
     doc01_files = sorted((REPO_ROOT / "docs").rglob("01_*.md"))
     assert doc01_files, "Expected docs/01_*.md tutorial file to exist"
 
-    required_guide_files: List[Path] = [
-        REPO_ROOT / "README.md",
-        REPO_ROOT / "README_EN.md",
+    upstream_gemini_guide_files: List[Path] = [
         *doc01_files,
         REPO_ROOT / "docs/AI_SETUP_GUIDE.md",
         REPO_ROOT / "docs/en/AI_SETUP_GUIDE.md",
+    ]
+    dotweb2pc_runtime_files: List[Path] = [
+        REPO_ROOT / "README.md",
+        REPO_ROOT / "README_CN.md",
+        REPO_ROOT / "README_EN.md",
         REPO_ROOT / "src/cosmos_mcp/core/tutorials_catalog.py",
         REPO_ROOT / "src/cosmos_mcp/studio/static/index.html",
         REPO_ROOT / "src/cosmos_mcp/studio/static/tutorials.html",
@@ -590,7 +626,7 @@ def test_tutorial_zero_divergence_and_overwrite_guard() -> None:
         "never open",
     )
 
-    for path in required_guide_files:
+    for path in upstream_gemini_guide_files:
         text = path.read_text(encoding="utf-8")
         rel = path.relative_to(REPO_ROOT).as_posix()
         assert "https://gemini.google.com/customize/connectors" in text, (
@@ -607,8 +643,21 @@ def test_tutorial_zero_divergence_and_overwrite_guard() -> None:
                 f"{rel} missing 勿直接浏览器打开 warning"
             )
 
+    for path in dotweb2pc_runtime_files:
+        text = path.read_text(encoding="utf-8")
+        rel = path.relative_to(REPO_ROOT).as_posix()
+        assert "DotWeb2PC" in text, f"{rel} missing DotWeb2PC brand name"
+        assert "ChatGPT" in text, f"{rel} missing ChatGPT host reference"
+        assert "https://gemini.google.com/customize/connectors" not in text, (
+            f"{rel} should not retain removed Gemini connectors URL"
+        )
+        if path.name == "tutorials.html":
+            assert "MCP Server URL" in text, f"{rel} missing MCP Server URL field hint"
+            assert any(k in text for k in no_browser_open_zh), (
+                f"{rel} missing 勿直接浏览器打开 warning"
+            )
+
     required_screenshots = (
-        "assets/tutorials/gemini-step1-personal-intelligence.png",
         "assets/tutorials/gemini-step2-connected-apps.png",
         "assets/tutorials/gemini-step3-connectors-custom.png",
         "assets/tutorials/gemini-step4-mcp-server-url.png",
@@ -691,11 +740,17 @@ def test_cloudflare_channel_dependencies_and_proxy_boundaries_aligned(
             assert official_url in d_txt, f"{doc04_p.name} missing official reference link {official_url}"
 
     # Verify build_release.render_quickstart_txt includes Web Gemini, @Plugin Creator, and channel summary
-    from scripts.build_release import render_quickstart_txt
+    import importlib.util
 
-    qs_txt = render_quickstart_txt("1.2.2").decode("utf-8")
+    br_spec = importlib.util.spec_from_file_location("w13a_build_release", REPO_ROOT / "scripts" / "build_release.py")
+    assert br_spec is not None and br_spec.loader is not None
+    br_mod = importlib.util.module_from_spec(br_spec)
+    br_spec.loader.exec_module(br_mod)
+
+    qs_txt = br_mod.render_quickstart_txt("1.2.2").decode("utf-8")
     for qs_tok in (
-        "gemini.google.com/customize/connectors",
+        "DotWeb2PC",
+        "ChatGPT Dot",
         "Plugin Creator",
         "srv.us",
         "trycloudflare",
@@ -704,6 +759,7 @@ def test_cloudflare_channel_dependencies_and_proxy_boundaries_aligned(
         "SSHv2",
     ):
         assert qs_tok in qs_txt, f"render_quickstart_txt missing `{qs_tok}`"
+    assert "gemini.google.com/customize/connectors" not in qs_txt
 
     # Verify Channel 1 built-in OpenSSH encryption algorithms & edge boundary are documented across SSOT & mirrors
     crypto_checked_files = (
@@ -718,7 +774,6 @@ def test_cloudflare_channel_dependencies_and_proxy_boundaries_aligned(
         REPO_ROOT / "src/cosmos_mcp/studio/static/index.html",
         REPO_ROOT / "src/cosmos_mcp/studio/static/tutorials.html",
         REPO_ROOT / "src/cosmos_mcp/core/tutorials_catalog.py",
-        REPO_ROOT / "host_skills/webai2pc-setup-tutorial/SKILL.md",
     )
     for c_fp in crypto_checked_files:
         c_txt = c_fp.read_text(encoding="utf-8")

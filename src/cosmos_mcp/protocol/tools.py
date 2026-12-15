@@ -224,7 +224,7 @@ def _filter_accepted_kwargs(fn: Callable[..., Any], kwargs: Dict[str, Any]) -> D
 
 
 def _ensure_first_sentence_no_internal_dots(desc: str) -> str:
-    """Guarantee zero premature `.` inside the opening summary sentence so Gemini `expand_tools` never truncates."""
+    """Avoid premature truncation in clients that extract only the opening sentence."""
     s = (desc or "").strip()
     if not s:
         return s
@@ -1621,7 +1621,7 @@ def build_core_tools(
                 "tail_lines": _prop("integer", "Tail log lines", default=80),
                 "guide": _prop(
                     "string",
-                    "Optional tutorial topic ('overview'|'cloudflare'|'gateways'|'permissions'|'gemini_chatgpt'|'packs_and_skills'|'troubleshooting'|'all') to read step-by-step user setup & Studio configuration instructions.",
+                    "Optional tutorial topic ('overview'|'cloudflare'|'gateways'|'permissions'|'chatgpt_dot'|'packs_and_skills'|'troubleshooting'|'all') to read step-by-step user setup & Studio configuration instructions.",
                     default="",
                 ),
                 "open_page": _prop(
@@ -1726,8 +1726,7 @@ def build_core_tools(
             title="Read Local File",
             description=(
                 "Read text/code slices (`>2MiB` streaming, `start_line`, `symbol`), images (`crop_box` `[ymin,xmin,ymax,xmax]` in `0..1000`, animated grids, SVG), "
-                "docs (`docx/xlsx/pptx/pdf/ipynb`, `pages`, `render`, `cell_index`, `extract_media_index`), and media (`start_sec`, `end_sec`, `fps`). "
-                "In Gemini Task Mode, decode returned/spilled media or PDF Base64 into `artifacts/` and open it next turn."
+                "docs (`docx/xlsx/pptx/pdf/ipynb`, `pages`, `render`, `cell_index`, `extract_media_index`), and media (`start_sec`, `end_sec`, `fps`)."
             ),
             input_schema=_obj_schema(
                 {

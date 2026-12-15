@@ -1,0 +1,371 @@
+#!/usr/bin/env python3
+"""onwin DIR CMD [ARGS...] - run CMD on a Windows host in the mapped folder.
+
+Designed for toolchains installed only on Windows (such as MSVC, .NET SDK,
+PowerShell, or Windows SDK) when working from a Linux VM or WSL.
+
+Windows host prerequisites (when using SSH):
+  - Enable OpenSSH Server on Windows and configure passwordless SSH login.
+
+Required environment variables:
+  ONWIN_LOCAL_ROOT   Local shared root directory (e.g. /mnt/shared)
+  ONWIN_REMOTE_ROOT  Corresponding Windows root directory (e.g. C:\\Users\\<user> or C:/Users/<user>)
+
+Optional environment variables:
+  ONWIN_SSH_HOST     SSH host alias or user@host (default: win; set to 'local' to run
+                     local powershell.exe directly without SSH, e.g. under WSL)
+  ONWIN_SHELL        Windows shell: 'powershell' (default) or 'pwsh'
+  ONWIN_VSDEVSHELL   Set to '1' to locate Visual Studio via vswhere and run Enter-VsDevShell
+                     before executing CMD (makes cl / msbuild available)
+
+Paths in DIR and ARGS under ONWIN_LOCAL_ROOT are mapped to ONWIN_REMOTE_ROOT, and
+Windows paths under ONWIN_REMOTE_ROOT in stdout/stderr are mapped back to ONWIN_LOCAL_ROOT.
+Exit code = CMD's exit code.
+
+Example:
+  ONWIN_LOCAL_ROOT=/mnt/shared ONWIN_REMOTE_ROOT='C:\\Users\\<user>\\Shared' \\
+    onwin /mnt/shared/my-app dotnet build
+"""
+from __future__ import annotations
+
+import base64
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+from typing import BinaryIO, TextIO
+
+_LEFT_OK = frozenset(" \t\r\n'\"`=:,;([{<")
+_RIGHT_EXACT_OK = frozenset(" \t\r\n'\";,:)]}>")
+_PATH_STOP = frozenset(" \t\r\n'\"`()[]{}<>;,:")
+_ALLOWED_SHELLS = frozenset({"powershell", "powershell.exe", "pwsh", "pwsh.exe"})
+
+
+def _normalize_local_root(raw: str) -> str:
+    val = os.path.realpath(raw)
+    while val != "/" and val.endswith("/"):
+        val = val[:-1]
+    return val or "/"
+
+
+def _normalize_remote_root(raw: str) -> str:
+    val = raw.strip().replace("/", "\\")
+    if not val or val == "\\":
+        return ""
+    # Preserve bare drive root like "C:\"
+    if re.fullmatch(r"[A-Za-z]:\\+", val):
+        return val[:2] + "\\"
+    while len(val) > 1 and val.endswith("\\"):
+        if re.fullmatch(r"[A-Za-z]:\\", val):
+            break
+        val = val[:-1]
+    return val
+
+
+def _is_under_local_root(path: str, local_root: str) -> bool:
+    if local_root == "/":
+        return path.startswith("/")
+    return path == local_root or path.startswith(local_root + "/")
+
+
+def _map_local_to_remote(value: str, local_root: str, remote_root: str) -> str:
+    if not _is_under_local_root(value, local_root):
+        return value
+    if local_root == "/":
+        rel = value.lstrip("/")
+    elif value == local_root:
+        rel = ""
+    else:
+        rel = value[len(local_root) + 1 :]
+    if not rel:
+        return remote_root
+    win_rel = rel.replace("/", "\\")
+    if remote_root.endswith("\\"):
+        return remote_root + win_rel
+    return remote_root + "\\" + win_rel
+
+
+def _ps_quote(text: str) -> str:
+    return "'" + text.replace("'", "''") + "'"
+
+
+def _build_vsdevshell_preamble() -> list[str]:
+    return [
+        "$__onwin_vswhere = @(",
+        "  (Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\\Installer\\vswhere.exe'),",
+        "  (Join-Path $env:ProgramFiles 'Microsoft Visual Studio\\Installer\\vswhere.exe')",
+        ") | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1",
+        "if (-not $__onwin_vswhere) {",
+        "  [Console]::Error.WriteLine('onwin: vswhere.exe not found; install Visual Studio or Visual Studio Build Tools.')",
+        "  exit 1",
+        "}",
+        "$__onwin_vs_path = (& $__onwin_vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1)",
+        "if (-not $__onwin_vs_path) {",
+        "  $__onwin_vs_path = (& $__onwin_vswhere -latest -products * -property installationPath | Select-Object -First 1)",
+        "}",
+        "if (-not $__onwin_vs_path) {",
+        "  [Console]::Error.WriteLine('onwin: Visual Studio installation not found via vswhere.exe.')",
+        "  exit 1",
+        "}",
+        "$__onwin_devshell_dll = Join-Path $__onwin_vs_path 'Common7\\Tools\\Microsoft.VisualStudio.DevShell.dll'",
+        "if (-not (Test-Path -LiteralPath $__onwin_devshell_dll)) {",
+        "  [Console]::Error.WriteLine('onwin: Microsoft.VisualStudio.DevShell.dll not found under ' + $__onwin_vs_path)",
+        "  exit 1",
+        "}",
+        "Import-Module $__onwin_devshell_dll -ErrorAction Stop",
+        "Enter-VsDevShell -VsInstallPath $__onwin_vs_path -SkipAutomaticLocation | Out-Null",
+    ]
+
+
+def _build_ps_script(
+    remote_dir: str,
+    remote_argv: list[str],
+    *,
+    use_vsdevshell: bool = False,
+) -> str:
+    lines = [
+        "$__onwin_utf8 = New-Object System.Text.UTF8Encoding $false",
+        "$OutputEncoding = $__onwin_utf8",
+        "[Console]::InputEncoding = $__onwin_utf8",
+        "[Console]::OutputEncoding = $__onwin_utf8",
+    ]
+    if use_vsdevshell:
+        lines.extend(_build_vsdevshell_preamble())
+    lines.extend([
+        f"Set-Location -LiteralPath {_ps_quote(remote_dir)}",
+        "if (-not $?) { exit 1 }",
+        # Native programs set $LASTEXITCODE; pass it through exactly (including 0).
+        # Windows PowerShell 5.1 sets $? to false when a native program merely writes
+        # to a redirected stderr, so $? only decides the result for cmdlets/functions.
+        "$global:LASTEXITCODE = $null",
+        "$Error.Clear()",
+        "& " + " ".join(_ps_quote(arg) for arg in remote_argv),
+        "$__onwin_ok = $?",
+        "if ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }",
+        "if (-not $__onwin_ok) { exit 1 }",
+        "exit 0",
+    ])
+    return "\n".join(lines) + "\n"
+
+
+def _build_remote_root_regex(remote_root: str) -> re.Pattern[str]:
+    stripped = remote_root.rstrip("\\")
+    parts = [re.escape(part) for part in stripped.split("\\")]
+    # Drive letter is case-insensitive; accept either \ or / separators.
+    if parts and re.fullmatch(r"[A-Za-z]:", stripped.split("\\")[0]):
+        drive = stripped[0]
+        parts[0] = f"[{drive.lower()}{drive.upper()}]:"
+    pattern = r"[\\/]".join(parts)
+    # Windows paths are case-insensitive (MSVC often prints lower-case paths).
+    return re.compile(pattern, re.IGNORECASE)
+
+
+def _map_output_line(
+    line: str,
+    *,
+    local_root: str,
+    remote_pattern: re.Pattern[str],
+) -> str:
+    local_prefix = "" if local_root == "/" else local_root
+    out: list[str] = []
+    pos = 0
+    length = len(line)
+    while pos < length:
+        match = remote_pattern.search(line, pos)
+        if match is None:
+            out.append(line[pos:])
+            break
+        start, end = match.span()
+        prev_char = line[start - 1] if start > 0 else ""
+        if prev_char and prev_char not in _LEFT_OK:
+            out.append(line[pos:end])
+            pos = end
+            continue
+        next_char = line[end] if end < length else ""
+        if next_char in ("\\", "/"):
+            # Consume the relative path segment until a non-path delimiter.
+            rel_start = end + 1
+            rel_end = rel_start
+            while rel_end < length and line[rel_end] not in _PATH_STOP:
+                rel_end += 1
+            rel_mapped = line[rel_start:rel_end].replace("\\", "/")
+            out.append(line[pos:start])
+            out.append(f"{local_prefix}/{rel_mapped}")
+            pos = rel_end
+        elif next_char == "" or next_char in _RIGHT_EXACT_OK:
+            out.append(line[pos:start])
+            out.append(local_root)
+            pos = end
+        else:
+            out.append(line[pos:end])
+            pos = end
+    return "".join(out)
+
+
+def _relay_stream(
+    src: BinaryIO,
+    dst: TextIO,
+    *,
+    local_root: str,
+    remote_pattern: re.Pattern[str],
+) -> None:
+    try:
+        while True:
+            raw = src.readline()
+            if not raw:
+                break
+            has_nl = raw.endswith(b"\n")
+            if has_nl:
+                raw = raw[:-1]
+            if raw.endswith(b"\r"):
+                raw = raw[:-1]
+            text = raw.decode("utf-8", errors="replace")
+            mapped = _map_output_line(
+                text, local_root=local_root, remote_pattern=remote_pattern
+            )
+            dst.write(mapped + ("\n" if has_nl else ""))
+            dst.flush()
+    finally:
+        try:
+            src.close()
+        except OSError:
+            pass
+
+
+def _resolve_local_shell(shell_name: str) -> str:
+    lower = shell_name.lower()
+    if lower in ("powershell", "powershell.exe"):
+        return "powershell.exe"
+    if shutil.which("pwsh.exe"):
+        return "pwsh.exe"
+    return "pwsh"
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else list(argv)
+
+    local_root_raw = os.environ.get("ONWIN_LOCAL_ROOT", "")
+    remote_root_raw = os.environ.get("ONWIN_REMOTE_ROOT", "")
+    ssh_host = (os.environ.get("ONWIN_SSH_HOST") or "win").strip() or "win"
+    shell_raw = (os.environ.get("ONWIN_SHELL") or "powershell").strip() or "powershell"
+    use_vsdevshell = os.environ.get("ONWIN_VSDEVSHELL", "").strip().lower() in ("1", "true", "yes")
+
+    if not local_root_raw or not remote_root_raw:
+        sys.stderr.write(
+            "onwin: ONWIN_LOCAL_ROOT and ONWIN_REMOTE_ROOT must be set "
+            "(optional: ONWIN_SSH_HOST, default 'win'; ONWIN_SHELL, default 'powershell'; ONWIN_VSDEVSHELL=1).\n"
+        )
+        return 2
+
+    if shell_raw.lower() not in _ALLOWED_SHELLS:
+        sys.stderr.write(
+            f"onwin: unsupported ONWIN_SHELL '{shell_raw}' (expected 'powershell' or 'pwsh').\n"
+        )
+        return 2
+
+    local_root = _normalize_local_root(local_root_raw)
+    remote_root = _normalize_remote_root(remote_root_raw)
+    if not remote_root:
+        sys.stderr.write("onwin: ONWIN_REMOTE_ROOT cannot be empty or root slash.\n")
+        return 2
+
+    if len(args) < 2:
+        sys.stderr.write(f"usage: onwin DIR CMD [ARGS...]   (DIR must be under {local_root})\n")
+        return 2
+
+    target_dir = os.path.realpath(args[0])
+    if not _is_under_local_root(target_dir, local_root):
+        sys.stderr.write(f"onwin: {target_dir} is not under {local_root} (ONWIN_LOCAL_ROOT)\n")
+        return 2
+
+    remote_dir = _map_local_to_remote(target_dir, local_root, remote_root)
+    remote_argv = [
+        _map_local_to_remote(item, local_root, remote_root) for item in args[1:]
+    ]
+
+    ps_script = _build_ps_script(remote_dir, remote_argv, use_vsdevshell=use_vsdevshell)
+    encoded = base64.b64encode(ps_script.encode("utf-16-le")).decode("ascii")
+
+    if ssh_host.lower() == "local":
+        local_shell = _resolve_local_shell(shell_raw)
+        cmd = [
+            local_shell,
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-EncodedCommand",
+            encoded,
+        ]
+    else:
+        remote_cmd = (
+            f"{shell_raw} -NoLogo -NoProfile -NonInteractive "
+            f"-ExecutionPolicy Bypass -EncodedCommand {encoded}"
+        )
+        # Windows OpenSSH runs the command through its DefaultShell (cmd.exe unless
+        # changed), whose command line is limited to 8191 characters.
+        try:
+            max_cmdline = int(os.environ.get("ONWIN_MAX_CMDLINE") or 8000)
+        except ValueError:
+            max_cmdline = 8000
+        if len(remote_cmd) > max_cmdline:
+            sys.stderr.write(
+                f"onwin: command is {len(remote_cmd)} characters after encoding, over the {max_cmdline} limit "
+                "of the Windows cmd.exe command line. Shorten the arguments (e.g. use a response file or "
+                "build script), or set the Windows OpenSSH DefaultShell to PowerShell and raise "
+                "ONWIN_MAX_CMDLINE (up to 32000).\n"
+            )
+            return 2
+        cmd = [
+            "ssh",
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "ConnectTimeout=10",
+            "-o",
+            "ServerAliveInterval=30",
+            ssh_host,
+            remote_cmd,
+        ]
+
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+    except FileNotFoundError:
+        sys.stderr.write(f"onwin: command not found: {cmd[0]}\n")
+        return 127
+    except OSError as exc:
+        sys.stderr.write(f"onwin: failed to launch {cmd[0]}: {exc}\n")
+        return 1
+
+    assert proc.stdout is not None and proc.stderr is not None
+    remote_pattern = _build_remote_root_regex(remote_root)
+    t_out = threading.Thread(
+        target=_relay_stream,
+        args=(proc.stdout, sys.stdout),
+        kwargs={"local_root": local_root, "remote_pattern": remote_pattern},
+        daemon=True,
+    )
+    t_err = threading.Thread(
+        target=_relay_stream,
+        args=(proc.stderr, sys.stderr),
+        kwargs={"local_root": local_root, "remote_pattern": remote_pattern},
+        daemon=True,
+    )
+    t_out.start()
+    t_err.start()
+    rc = proc.wait()
+    t_out.join()
+    t_err.join()
+    return rc
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

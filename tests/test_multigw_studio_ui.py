@@ -474,7 +474,7 @@ def test_tri_layer_alignment_details_sessions_readonly_ws_ssh_key_secret_and_doc
         txt = (REPO_ROOT / rel).read_text(encoding="utf-8")
         assert BRACKET_AT_TOKEN not in txt, f"Found forbidden [at]Cosmos residue in {rel}"
     idx_txt = (REPO_ROOT / "src/cosmos_mcp/studio/static/index.html").read_text(encoding="utf-8")
-    assert any(tok in idx_txt for tok in (WAKE_TOKEN, "\x40WebAI2PC", "\x40连接器名称"))
+    assert any(tok in idx_txt for tok in (WAKE_TOKEN, "\x40DotWeb2PC", "\x40WebAI2PC", "\x40连接器名称"))
     skill_txt = (REPO_ROOT / "host_skills/SKILL.md").read_text(encoding="utf-8")
     assert any(tok in skill_txt for tok in (WAKE_TOKEN, "\x40WebAI2PC", "\x40连接器名称"))
 
@@ -548,7 +548,7 @@ def test_tri_layer_alignment_details_sessions_readonly_ws_ssh_key_secret_and_doc
 
         with httpx.Client(base_url=srv.base_url, trust_env=False, timeout=5.0) as client:
             html_home = client.get("/").text
-            assert WAKE_TOKEN in html_home
+            assert any(tok in html_home for tok in ("\x40DotWeb2PC", WAKE_TOKEN))
             assert BRACKET_AT_TOKEN not in html_home
 
             st = client.get("/api/studio/state").json()
@@ -878,10 +878,11 @@ def test_studio_ui_accordion_draft_survival_and_chatgpt_copy(tmp_path: Path) -> 
             assert packs_visited == ["obsidian-emerald", "cupertino-frost", "graphite-mono", "warm-paper"]
 
             theme_before = driver.evaluate("() => document.documentElement.getAttribute('data-theme')")
-            driver.open_settings("appearance")
-            flipped = driver.set_appearance(theme=("light" if theme_before == "dark" else "dark"))
-            assert flipped["theme"] != theme_before
-            driver.set_appearance(theme=theme_before)
+            driver.evaluate("() => document.getElementById('theme-toggle-btn').click()")
+            theme_after = driver.evaluate("() => document.documentElement.getAttribute('data-theme')")
+            assert theme_after != theme_before
+            driver.evaluate("() => document.getElementById('theme-toggle-btn').click()")
+            assert driver.evaluate("() => document.documentElement.getAttribute('data-theme')") == theme_before
 
             # 2) Accordion override + draft survival across pollOnce + switch stopPropagation
             driver.open_settings("gateways")
@@ -1000,53 +1001,41 @@ def test_workers_dev_synchronous_gemini_open_and_proxy_alert_ui(tmp_path: Path) 
                 description="workers.dev URL displayed",
             )
 
-            # Verify ChatGPT helper actions exist in host scene
+            # Verify ChatGPT helper actions exist and removed Gemini host UI is absent in DotWeb2PC
             driver.select_host_scene("chatgpt")
             assert driver.evaluate("() => Boolean(document.getElementById('copy-chatgpt-skill-btn'))") is True
             assert driver.evaluate("() => Boolean(document.getElementById('copy-chatgpt-wake-btn'))") is True
+            assert driver.evaluate("() => document.getElementById('host-panel-gemini') === null") is True
+            assert driver.evaluate("() => document.getElementById('open-gemini-connectors-btn') === null") is True
 
-            # Switch back to Gemini and verify synchronous window.open + async proxy alert on failed healthz probe
-            driver.select_host_scene("gemini")
-            open_check = driver.evaluate(
+            # Verify workers proxy alert banner & custom-domain jump action work cleanly
+            proxy_jump = driver.evaluate(
                 """() => {
-                    window.__openedArgs = null;
-                    window.__openedSync = false;
-                    let insideClick = false;
-                    const origOpen = window.open;
-                    const origFetch = window.fetch;
-                    window.open = (...args) => {
-                        window.__openedArgs = args;
-                        window.__openedSync = insideClick;
-                        return { closed: false };
+                    const alertEl = document.getElementById('workers-proxy-alert');
+                    const focusBtn = document.getElementById('focus-custom-domain-btn');
+                    if (!alertEl || !focusBtn) return null;
+                    alertEl.style.display = 'flex';
+                    focusBtn.click();
+                    return {
+                        alertHiddenAfterClick: alertEl.style.display === 'none',
+                        settingsActive: Boolean(document.getElementById('settings-view')?.classList.contains('active')),
+                        gatewaysActive: Boolean(document.getElementById('settings-pane-gateways')?.classList.contains('active')),
+                        card2Expanded: Boolean(document.getElementById('conn-card-2')?.classList.contains('expanded-card')),
                     };
-                    window.fetch = async (url, opts) => {
-                        if (String(url).includes('workers.dev/healthz')) {
-                            throw new TypeError('Failed to fetch');
-                        }
-                        return origFetch(url, opts);
-                    };
-                    insideClick = true;
-                    document.getElementById('open-gemini-connectors-btn').click();
-                    insideClick = false;
-                    window.open = origOpen;
-                    return { openedArgs: window.__openedArgs, openedSync: window.__openedSync };
                 }"""
             )
-            assert open_check["openedSync"] is True
-            assert open_check["openedArgs"][0] == "https://gemini.google.com/customize/connectors"
-
-            alert_shown = driver.wait_until(
-                "() => getComputedStyle(document.getElementById('workers-proxy-alert')).display !== 'none'",
-                description="workers proxy alert displayed",
-            )
-            assert alert_shown is True
+            assert proxy_jump == {
+                "alertHiddenAfterClick": True,
+                "settingsActive": True,
+                "gatewaysActive": True,
+                "card2Expanded": True,
+            }
             assert driver.get_runtime_diagnostics()["jsErrors"] == []
 
 
 def test_chatgpt_assist_connect_copy_gateway_ready_gate_and_zero_secrets(tmp_path: Path) -> None:
-    """Verify ChatGPT one-click @Plugin Creator prompt copy with /c/ pre-authorized URL, UI subtraction, and /tutorials sync."""
+    """Verify DotWeb2PC gateway-ready copy gating, Agent prompt builder zero-secret output, UI subtraction, and /tutorials wake copy."""
     at_sym = chr(64)
-    plugin_creator_tag = "[@Plugin Creator](plugin://plugin-creator@openai-curated-remote?remotePluginId=plugin_connector_1p_e1a10c53223481918a42f1510ec46c1e)"
     state_dir = tmp_path / "state_cgpt_assist"
     ws_dir = tmp_path / "ws_cgpt_secret_path_check"
     ws_dir.mkdir(parents=True)
@@ -1062,7 +1051,7 @@ def test_chatgpt_assist_connect_copy_gateway_ready_gate_and_zero_secrets(tmp_pat
     )
 
     with LiveStudioServer(state_dir, ws_dir, tunnel_mode="public_gateway", thread_prefix="cgpt-assist") as srv:
-        # Phase 1: Gateway is starting (NOT ready yet) -> primary one-click buttons MUST stay disabled
+        # Phase 1: Gateway is starting (NOT ready yet) -> URL copy buttons MUST stay disabled
         atomic_write_json(
             state_dir / "state" / "daemon_status.json",
             {
@@ -1090,40 +1079,40 @@ def test_chatgpt_assist_connect_copy_gateway_ready_gate_and_zero_secrets(tmp_pat
 
             btn_meta_initial = driver.wait_until(
                 """() => {
-                    const afull = document.getElementById('copy-chatgpt-assist-full-btn');
-                    const aro = document.getElementById('copy-chatgpt-assist-ro-btn');
+                    const copyTop = document.getElementById('copy-mcp-url-btn');
+                    const copyFull = document.getElementById('copy-chatgpt-full-btn');
+                    const copyRo = document.getElementById('copy-ro-url-btn');
+                    const assistBtn = document.getElementById('copy-chatgpt-assist-full-btn');
                     const pairSummary = document.querySelector('#pairing-sessions-details > summary');
-                    if (!afull || !aro || !pairSummary) return false;
-                    if (afull.disabled !== true || aro.disabled !== true) {
+                    if (!copyTop || !copyFull || !copyRo || !assistBtn || !pairSummary) return false;
+                    if (copyTop.disabled !== true || copyFull.disabled !== true || copyRo.disabled !== true) {
                         return false;
                     }
                     return {
                         openFullRemoved: document.getElementById('open-chatgpt-plugins-full-btn') === null,
                         openRoRemoved: document.getElementById('open-chatgpt-plugins-ro-btn') === null,
                         patShortcutRemoved: document.getElementById('open-pat-fallback-btn') === null,
-                        assistFullText: afull.textContent.trim(),
-                        assistRoText: aro.textContent.trim(),
-                        assistFullPrimary: afull.classList.contains('btn-primary'),
-                        assistRoPrimary: aro.classList.contains('btn-primary'),
+                        assistRoRemoved: document.getElementById('copy-chatgpt-assist-ro-btn') === null,
+                        assistBtnText: assistBtn.textContent.trim(),
+                        assistOpensBuilder: assistBtn.hasAttribute('data-open-dot-builder'),
                         pairSummaryText: pairSummary.textContent.trim(),
                         hasManualPairFold: Boolean(document.getElementById('manual-pair-codes-details')),
                     };
                 }""",
-                description="ChatGPT one-click buttons disabled while gateway not ready and UI subtracted",
+                description="ChatGPT URL copy buttons disabled while gateway not ready and UI subtracted",
             )
             assert btn_meta_initial["openFullRemoved"] is True
             assert btn_meta_initial["openRoRemoved"] is True
             assert btn_meta_initial["patShortcutRemoved"] is True
-            assert btn_meta_initial["assistFullText"] == "复制一键配置提示词（发给 Work）"
-            assert btn_meta_initial["assistRoText"] == "复制只读配置提示词（发给 Work）"
-            assert btn_meta_initial["assistFullPrimary"] is True
-            assert btn_meta_initial["assistRoPrimary"] is True
+            assert btn_meta_initial["assistRoRemoved"] is True
+            assert btn_meta_initial["assistBtnText"] == "配置提示词"
+            assert btn_meta_initial["assistOpensBuilder"] is True
             assert "6位码" not in btn_meta_initial["pairSummaryText"]
             assert "核对" not in btn_meta_initial["pairSummaryText"]
             assert "已连会话" in btn_meta_initial["pairSummaryText"]
             assert btn_meta_initial["hasManualPairFold"] is True
 
-            # Phase 2: Gateway becomes ready -> buttons unlock, verify /c/ pre-authorized @Plugin Creator prompt
+            # Phase 2: Gateway becomes ready -> copy buttons unlock, Agent prompt builder generates & copies zero-secret prompt
             atomic_write_json(
                 state_dir / "state" / "daemon_status.json",
                 {
@@ -1145,11 +1134,19 @@ def test_chatgpt_assist_connect_copy_gateway_ready_gate_and_zero_secrets(tmp_pat
             driver.trigger_poll()
             driver.wait_until(
                 """() => {
-                    const afull = document.getElementById('copy-chatgpt-assist-full-btn');
-                    const aro = document.getElementById('copy-chatgpt-assist-ro-btn');
-                    return Boolean(afull && aro && afull.disabled === false && aro.disabled === false);
+                    const copyTop = document.getElementById('copy-mcp-url-btn');
+                    const copyFull = document.getElementById('copy-chatgpt-full-btn');
+                    const copyRo = document.getElementById('copy-ro-url-btn');
+                    const fullTxt = (document.getElementById('chatgpt-full-url-box')?.textContent || '').trim();
+                    const roTxt = (document.getElementById('ro-url-box')?.textContent || '').trim();
+                    return Boolean(
+                        copyTop && copyFull && copyRo &&
+                        copyTop.disabled === false && copyFull.disabled === false && copyRo.disabled === false &&
+                        fullTxt === 'https://cgpt-ready.srv.us/mcp' &&
+                        roTxt === 'https://cgpt-ready.srv.us/mcp/readonly'
+                    );
                 }""",
-                description="ChatGPT one-click buttons enabled once gateway ready",
+                description="ChatGPT URL copy buttons enabled once gateway ready",
             )
 
             secret_meta = driver.evaluate(
@@ -1160,133 +1157,86 @@ def test_chatgpt_assist_connect_copy_gateway_ready_gate_and_zero_secrets(tmp_pat
                 })"""
             )
 
-            # 2a) Primary one-click buttons: fetch /api/studio/chatgpt-oneclick and copy @Plugin Creator prompt
+            # 2a) Open DotWeb2PC Agent prompt builder, generate prompt, and copy it
             driver.evaluate(
                 """() => {
-                    window.__copiedHistory = [];
-                    document.getElementById('copy-chatgpt-assist-full-btn').click();
-                }"""
-            )
-            full_prompt = driver.wait_until(
-                "() => (window.__copiedHistory && window.__copiedHistory.length >= 1) ? window.__copiedHistory[0] : false",
-                description="Full ChatGPT one-click prompt copied",
-            )
-            driver.evaluate(
-                """() => {
-                    window.__copiedHistory = [];
-                    document.getElementById('copy-chatgpt-assist-ro-btn').click();
-                }"""
-            )
-            ro_prompt = driver.wait_until(
-                "() => (window.__copiedHistory && window.__copiedHistory.length >= 1) ? window.__copiedHistory[0] : false",
-                description="Readonly ChatGPT one-click prompt copied",
-            )
-
-            for p in (full_prompt, ro_prompt):
-                assert p.startswith(plugin_creator_tag)
-                assert "插件名称：WebAI2PC" in p
-                assert "采用标准 OAuth 2.1 认证" in p
-                assert "Create plugins with MCPs" not in p
-                assert "严禁打开云端受控浏览器" in p
-                assert "ChatGPT Sites" in p
-                assert "skills/webai2pc/SKILL.md" in p
-                assert "notifications/initialized" in p
-                assert "cmcp_" in p
-                assert "/c/" not in p
-                assert f"{at_sym}WebAI2PC" in p
-
-            assert "MCP 地址：https://cgpt-ready.srv.us/mcp\n" in full_prompt
-            assert "Sites 首选出站上游地址：https://cgpt-ready.srv.us/mcp\n" in full_prompt
-            assert "读写我本地授权目录的文件并执行本地开发工具" in full_prompt
-            assert "readOnlyHint` 显式设为 `false`" in full_prompt
-
-            assert "MCP 地址：https://cgpt-ready.srv.us/mcp/readonly\n" in ro_prompt
-            assert "Sites 首选出站上游地址：https://cgpt-ready.srv.us/mcp/readonly\n" in ro_prompt
-            assert "只读查看我本地授权目录的文件与状态" in ro_prompt
-            assert "annotations.readOnlyHint: true" in ro_prompt
-
-            # Strict zero-secret / zero-local-path leak checks
-            for secret_val in (secret_meta["pair4"], secret_meta["pair6"], secret_meta["pw"], str(ws_dir)):
-                if secret_val and secret_val not in ("----", "------"):
-                    assert secret_val not in full_prompt
-                    assert secret_val not in ro_prompt
-
-            # 2b) Onboarding Step 4 showcase copies pure task prompt (no hardcoded connector name), shows @ toast, and expands on click
-            driver.evaluate(
-                """() => {
-                    window.__copiedHistory = [];
                     if (document.getElementById('wb-try-showcase-strip')) {
                         throw new Error('Duplicate showcase strip should be removed');
                     }
                     if (document.getElementById('quick-readonly-btn')) {
                         throw new Error('Top-bar quick-readonly-btn should be removed to prevent misclicks');
                     }
-                    document.getElementById('ob-copy-showcase-blackhole-btn').click();
+                    document.getElementById('copy-chatgpt-assist-full-btn').click();
                 }"""
             )
-            pure_showcase = driver.wait_until(
-                "() => (window.__copiedHistory && window.__copiedHistory.length >= 1) ? window.__copiedHistory[0] : false",
-                description="Pure showcase prompt copied",
-            )
-            assert not pure_showcase.startswith(f"{at_sym}Cosmos")
-            assert not pure_showcase.startswith(f"{at_sym}WebAI2PC")
-            assert "blackhole_studio.html" in pure_showcase
-            toast_sc = driver.evaluate("() => (document.getElementById('toast-banner')?.textContent || '').trim()")
-            assert f"{at_sym}" in toast_sc and ("连接器" in toast_sc or "connector" in toast_sc.lower())
-
-            # Preview is hidden by default and expands only when clicking 查看全文
-            preview_states = driver.evaluate(
+            driver.wait_until(
                 """() => {
-                    const pre = document.querySelector('[data-ob-showcase-preview="blackhole"]');
-                    const btn = document.querySelector('[data-ob-toggle-showcase="blackhole"]');
-                    const hiddenBefore = pre ? pre.hasAttribute('hidden') : null;
-                    if (btn) btn.click();
-                    const hiddenAfter = pre ? pre.hasAttribute('hidden') : null;
-                    const textAfter = pre ? pre.textContent : '';
-                    return { hiddenBefore, hiddenAfter, textAfter };
+                    const band = document.getElementById('onboarding-wizard-band');
+                    const genBtn = document.getElementById('dot-pb-generate-btn');
+                    return Boolean(band && getComputedStyle(band).display !== 'none' && genBtn && !genBtn.disabled);
+                }""",
+                description="DotWeb2PC onboarding prompt builder opened",
+            )
+            driver.evaluate("() => document.getElementById('dot-pb-generate-btn').click()")
+            generated_prompt = driver.wait_until(
+                """() => {
+                    const out = document.getElementById('dot-pb-output');
+                    const copyBtn = document.getElementById('dot-pb-copy-btn');
+                    const txt = (out?.textContent || '').trim();
+                    return (txt.length > 80 && copyBtn && !copyBtn.disabled) ? txt : false;
+                }""",
+                description="DotWeb2PC Agent deployment prompt generated",
+            )
+            driver.evaluate(
+                """() => {
+                    window.__copiedHistory = [];
+                    document.getElementById('dot-pb-copy-btn').click();
                 }"""
             )
-            assert preview_states["hiddenBefore"] is True
-            assert preview_states["hiddenAfter"] is False
-            assert "blackhole_studio.html" in preview_states["textAfter"]
+            copied_prompt = driver.wait_until(
+                "() => (window.__copiedHistory && window.__copiedHistory.length >= 1) ? window.__copiedHistory[0] : false",
+                description="DotWeb2PC Agent deployment prompt copied",
+            )
+            assert copied_prompt == generated_prompt
+            assert "DotWeb2PC" in copied_prompt
+            assert "https://cgpt-ready.srv.us/mcp" in copied_prompt
+            assert "/c/" not in copied_prompt
 
-            # 3) Verify `/tutorials` Module 2 primary one-click button unlocks on live sync and copies same prompt
+            # Strict zero-secret leak checks (workspace path is intentionally passed to the local Agent prompt)
+            for secret_val in (secret_meta["pair4"], secret_meta["pair6"], secret_meta["pw"]):
+                if secret_val and secret_val not in ("----", "------"):
+                    assert secret_val not in copied_prompt
+
+            # 3) Verify `/tutorials` removes legacy ChatGPT Plugins open button and copies `@DotWeb2PC` wake example
             driver.goto(f"{srv.base_url}/tutorials", wait_studio_ready=False)
             tut_meta = driver.wait_until(
                 """() => {
-                    const assistBtn = document.querySelector('[data-copy-chatgpt-assist="readonly"]');
-                    if (!assistBtn || assistBtn.disabled !== false) {
-                        return false;
-                    }
+                    const wakeBtn = document.getElementById('copy-dot-wake-btn');
+                    const wakeTxt = (document.getElementById('tut-wake-text')?.textContent || '').trim();
+                    if (!wakeBtn || !wakeTxt) return false;
                     return {
                         openRemoved: document.querySelector('[data-open-chatgpt-plugins]') === null,
-                        assistText: assistBtn.textContent.trim(),
+                        wakeText: wakeTxt,
                     };
                 }""",
                 timeout_sec=8.0,
-                description="Tutorials ChatGPT one-click button unlocked on live sync",
+                description="Tutorials DotWeb2PC wake example ready",
             )
             assert tut_meta["openRemoved"] is True
-            assert tut_meta["assistText"] == "复制只读配置提示词（发给 Work）"
+            assert f"{at_sym}DotWeb2PC" in tut_meta["wakeText"]
+            assert "pc_get_status" in tut_meta["wakeText"]
 
             driver.evaluate(
                 """() => {
                     window.__copiedHistory = [];
-                    document.querySelector('[data-copy-chatgpt-assist="readonly"]').click();
+                    document.getElementById('copy-dot-wake-btn').click();
                 }"""
             )
-            tut_copied_assist = driver.wait_until(
+            tut_copied_wake = driver.wait_until(
                 "() => (window.__copiedHistory && window.__copiedHistory.length >= 1) ? window.__copiedHistory[0] : false",
-                description="Tutorials ChatGPT one-click prompt copied",
+                description="Tutorials DotWeb2PC wake example copied",
             )
-            assert tut_copied_assist.startswith(plugin_creator_tag)
-            assert "Create plugins with MCPs" not in tut_copied_assist
-            assert "严禁打开云端受控浏览器" in tut_copied_assist
-            assert "ChatGPT Sites" in tut_copied_assist
-            assert "cmcp_" in tut_copied_assist
-            assert "/c/" not in tut_copied_assist
-            assert "MCP 地址：https://cgpt-ready.srv.us/mcp/readonly\n" in tut_copied_assist
-            assert tut_copied_assist == ro_prompt
+            assert tut_copied_wake == tut_meta["wakeText"]
             assert driver.get_runtime_diagnostics()["jsErrors"] == []
 
 
@@ -1305,8 +1255,9 @@ def test_gateway_dependency_annotations_and_pat_anti_leak_ui_invariants() -> Non
     # Revocable PAT UI controls & backend wiring
     for pat_id in ('id="pat-mint-details"', 'id="mint-pat-btn"', 'id="pat-danger-warning-text"'):
         assert pat_id in index_txt, f"Missing PAT UI element: {pat_id}"
+    dot_ext_txt = (REPO_ROOT / "src" / "cosmos_mcp" / "studio" / "static" / "dot-studio-ext.js").read_text(encoding="utf-8")
     assert "/api/studio/tokens/mint" in js_txt
-    assert "/api/studio/chatgpt-oneclick" in js_txt
+    assert "dot-prompt-builder" in dot_ext_txt
 
     # Docs 02 aligns with active @Plugin Creator standard OAuth /mcp & /mcp/readonly flow (no stale /c/<token>/mcp default)
     at_sym = chr(64)
@@ -1732,5 +1683,20 @@ def test_settings_auth_pane_live_controls_pat_state_revision_and_env_locks(tmp_p
             assert rev_sync["roSafetyDisabled"] is True
 
             assert driver.get_runtime_diagnostics()["jsErrors"] == []
+
+
+def test_dot_studio_index_html_has_pool_controls_and_seven_plugin_features():
+    static_dir = Path(__file__).resolve().parents[1] / "src" / "cosmos_mcp" / "studio" / "static"
+    html = (static_dir / "index.html").read_text(encoding="utf-8")
+    ext_js = (static_dir / "dot-studio-ext.js").read_text(encoding="utf-8")
+    for token in (
+        'id="dot-pb-use-pool"',
+        'id="dot-pb-pool-count"',
+        "启用多号池（多个 ChatGPT 账号轮换）",
+        "7 项内置优化",
+    ):
+        assert token in html
+    for token in ("onwin_bridge", "pool_accounts", "dot-pb-use-pool", "dot-pb-pool-count"):
+        assert token in ext_js
 
 

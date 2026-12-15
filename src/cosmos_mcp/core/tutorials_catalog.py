@@ -2,7 +2,7 @@
 
 Zero third-party dependencies (`core` layer contract). Provides:
 1. `TUTORIAL_TOPICS` & `get_tutorial_guide`: structured step-by-step instructions aligned 100%
-   with the WebAI2PC Local Console (`v1.2.2` `index.html` & `/tutorials`).
+   with the DotWeb2PC Local Console (`v1.2.2` `index.html` & `/tutorials`).
 2. `render_public_tutorials_markdown`: pure static Markdown manual for `GET /tutorials.md` and
    `GET /llms.txt` with ZERO host paths, usernames, ports, or runtime state.
 3. `resolve_local_studio_page` & `open_local_studio_page_safely`: strict allowlist-only local
@@ -26,7 +26,8 @@ CANONICAL_GUIDE_TOPICS: Tuple[str, ...] = (
     "cloudflare",
     "gateways",
     "permissions",
-    "gemini_chatgpt",
+    "chatgpt_dot",
+    "dot_pool",
     "packs_and_skills",
     "troubleshooting",
     "all",
@@ -46,9 +47,11 @@ ALLOWED_STUDIO_PAGE_KEYS: Tuple[str, ...] = (
     "runtime",
     "system",
     "autostart",
+    "claude-dot",
     "tools",
     "packs",
     "skills",
+    "usage",
     "appearance",
     "theme",
     "tutorials",
@@ -70,9 +73,11 @@ _STUDIO_PAGE_MAP: Dict[str, Tuple[str, str, str]] = {
     "runtime": ("runtime", "/#settings/runtime", "troubleshooting"),
     "system": ("runtime", "/#settings/runtime", "troubleshooting"),
     "autostart": ("runtime", "/#settings/runtime", "troubleshooting"),
+    "claude_dot": ("claude-dot", "/#settings/claude-dot", "overview"),
     "tools": ("tools", "/#settings/tools", "packs_and_skills"),
     "packs": ("tools", "/#settings/tools", "packs_and_skills"),
     "skills": ("skills", "/#settings/skills", "packs_and_skills"),
+    "usage": ("usage", "/#settings/usage", "overview"),
     "appearance": ("appearance", "/#settings/appearance", "overview"),
     "theme": ("appearance", "/#settings/appearance", "overview"),
     "tutorials": ("tutorials", "/tutorials", "overview"),
@@ -87,6 +92,8 @@ _GUIDE_ALIASES: Dict[str, str] = {
     "studio": "overview",
     "workbench": "overview",
     "home": "overview",
+    "claude_dot": "overview",
+    "usage": "overview",
     "appearance": "overview",
     "theme": "overview",
     "cloudflare": "cloudflare",
@@ -116,13 +123,20 @@ _GUIDE_ALIASES: Dict[str, str] = {
     "safety": "permissions",
     "undo": "permissions",
     "trash": "permissions",
-    "gemini_chatgpt": "gemini_chatgpt",
-    "gemini": "gemini_chatgpt",
-    "chatgpt": "gemini_chatgpt",
-    "host": "gemini_chatgpt",
-    "connectors": "gemini_chatgpt",
-    "connector": "gemini_chatgpt",
-    "mobile": "gemini_chatgpt",
+    "chatgpt_dot": "chatgpt_dot",
+    "dot": "chatgpt_dot",
+    "dotweb2pc": "chatgpt_dot",
+    "chatgpt": "chatgpt_dot",
+    "work": "chatgpt_dot",
+    "host": "chatgpt_dot",
+    "connectors": "chatgpt_dot",
+    "connector": "chatgpt_dot",
+    "dot_pool": "dot_pool",
+    "pool": "dot_pool",
+    "accounts": "dot_pool",
+    "multi_account": "dot_pool",
+    "account_pool": "dot_pool",
+    "failover": "dot_pool",
     "packs_and_skills": "packs_and_skills",
     "tools": "packs_and_skills",
     "packs": "packs_and_skills",
@@ -169,8 +183,10 @@ def build_studio_deep_links(port: int = 8096) -> Dict[str, str]:
         "auth": f"{base}/#settings/auth",
         "permissions": f"{base}/",
         "runtime": f"{base}/#settings/runtime",
+        "claude-dot": f"{base}/#settings/claude-dot",
         "tools": f"{base}/#settings/tools",
         "skills": f"{base}/#settings/skills",
+        "usage": f"{base}/#settings/usage",
         "appearance": f"{base}/#settings/appearance",
         "tutorials": f"{base}/tutorials",
     }
@@ -181,19 +197,19 @@ def _build_topic_templates(port_placeholder: str) -> Dict[str, Dict[str, Any]]:
     return {
         "overview": {
             "topic": "overview",
-            "title": "快速上手与 WebAI2PC 本地控制台界面导览",
+            "title": "快速上手与 DotWeb2PC 本地控制台界面导览",
             "aliases": ("overview", "quickstart"),
             "recommended_page": "studio",
             "markdown": (
                 "### 快速上手与本地控制台界面导览\n\n"
-                "1. **三步连上网页端 AI**：\n"
-                f"   - **第 1 步（启动并打开控制台）**：双击启动脚本后，本机浏览器打开主控首页 `{base}/`。\n"
-                "   - **第 2 步（复制 HTTPS 地址并绑定）**：在主控首页顶部连接卡选择 `网页版 Gemini` 或 `网页版 ChatGPT`（ChatGPT 首次接入时，公网网关就绪后点击 `复制一键配置提示词（发给 Work）`，个人 Plus / Pro 点击 `复制只读配置提示词（发给 Work）`，粘贴发给网页版 ChatGPT 的 `Work` 模式由 `@Plugin Creator` 按标准 OAuth 2.1 自动接入 `/mcp` 或 `/mcp/readonly`；同机浏览器打开授权页时直接点 `本机一键允许连接`，若在 `Work` 云端受控浏览器点 `Take over` 打开授权页则输入主控首页 `6` 位动态配对码），以调用 `pc_get_status` 成功作为接通标准。\n"
-                "   - **第 3 步（开启免审批与按场景唤醒）**：Gemini 在网页端连接器设置中将 `App actions` 设为 `Always allow`，回到聊天框首句输入 `@你在连接器里填写的名称`（例如 `@WebAI2PC` 或 `@Cosmos`）；ChatGPT 安装连接器后同账号共享，日常改代码跑脚本切回 `Chat` 模式输入 `@你在连接器里填写的名称`（默认 `@WebAI2PC`，响应快且不扣 `Work / Codex` 额度），跨应用长程交付与定时任务用 `Work` 模式调用。\n"
+                "1. **连接 ChatGPT Dot 的默认流程**：\n"
+                f"   - **在接入向导生成部署提示词**：打开本地控制台 `{base}/`，点 `接入向导` → `懒人式 Agent 一键部署` 步骤 1，按实际情况勾选 VPS / 域名、开发环境（Claude Code / Codex）、Dot 自动化浏览器、工作目录与认证方式，点击 `生成 Agent 一键部署提示词` 并复制。\n"
+                "   - **交给本地 Agent 完成配置**：把提示词发给本地的 Claude Code 或 Codex。Agent 会同步配套文件、准备 Dot 专用的自动化浏览器窗口、部署传话子代理并核验网关，最后给出一段「连接指令」。\n"
+                "   - **在 ChatGPT Work 授权并测试连接**：将 Agent 给出的连接指令发给 ChatGPT Work 创建仅自己可用的 DotWeb2PC 插件并亲自授权；回到向导点 `测试连接`，再发送首句唤醒词调用 `pc_get_status` 核对设备与工作目录。\n"
                 "2. **三个本地页面分工**：\n"
-                f"   - **主控首页**（`{base}/`，对应 `#workbench-view`）：顶部切换 `网页版 Gemini` / `网页版 ChatGPT` 并复制地址或一键配置提示词，可展开 `首次绑定步骤与唤醒词` 与 `配对与已连会话`；左下 `开放工作目录` 卡片管理目录与 `当前权限设置` 4 档切换条（`只读` / `仅改文件` / `工作区开发` / `全盘开发`）；右下 `实时动态与撤回` 卡片查看 `在途任务`、`修改撤回`、`回收箱`、`调用记录`。顶栏右侧提供 `实战教程`、语言切换与 `设置` 按钮（需要快速切入只读或切回开发档位时，直接在首页左栏 `当前权限设置` 切换条或系统托盘右键菜单操作）。\n"
-                f"   - **系统设置页**（`{base}/#settings/gateways`，对应 `#settings-view`，支持 URL Hash 直达）：左侧含 6 个分类页签：`连接与网关`（`#settings/gateways`）、`鉴权与凭据`（`#settings/auth`）、`环境与系统`（`#settings/runtime`）、`工具与扩展`（`#settings/tools`）、`技能管理`（`#settings/skills`）、`外观与图标`（`#settings/appearance`）；点击左上或右上 `← 返回主控台` 回到首页。\n"
-                f"   - **交互式图文教程页**（`{base}/tutorials`）：分场景展示图文配置步骤与常见问题排查。"
+                f"   - **主控首页**（`{base}/`）：包含 `接入向导`（懒人式 Agent 一键部署）、`ChatGPT 连接`、`多号池` 卡片（管理多个 ChatGPT 账号槽位与限额自动切号）、`开放工作目录`、`当前权限设置` 与 `实时动态与撤回`。\n"
+                f"   - **系统设置页**（`{base}/#settings/gateways`）：左侧有 7 个分类页签：`连接与网关`（`#settings/gateways`）、`鉴权与凭据`（`#settings/auth`）、`环境与系统`（`#settings/runtime`）、`模型与 Dot 插件`（`#settings/claude-dot`）、`工具与扩展`（`#settings/tools`）、`技能管理`（`#settings/skills`）、`用量与 Token`（`#settings/usage`）。例如，打开 `{base}/#settings/claude-dot` 调整开发环境、传话模型与 7 项 Dot Astra Agent 优化插件（含 Mac 与 Windows 两个工具链桥接），打开 `{base}/#settings/usage` 查看用量；顶部导航可直接切换浅色/深色模式，点击 `← 返回主控台` 回到首页。\n"
+                f"   - **交互式教程页**（`{base}/tutorials`）：分步引导单号接入、多号池轮换、模型与插件配置及常见问题排查。"
             ),
         },
         "cloudflare": {
@@ -203,7 +219,7 @@ def _build_topic_templates(port_placeholder: str) -> Dict[str, Dict[str, Any]]:
             "recommended_page": "cloudflare",
             "markdown": (
                 "### 配置第 2 类：Cloudflare 专属固定网关（免费终身固定网址、加密链路与依赖边界）\n\n"
-                f"1. **打开连接与网关设置页**：在本地浏览器打开 `{base}/#settings/gateways`（或在主控首页点击右上 `设置` -> `连接与网关`，或点击连接卡右上 `配置连接通道 ▸`），找到第 2 类卡片 **「Cloudflare 专属固定网关」**（命令行 `--mode workers_dev`，兼容 `cf_workers` / `cloudflare_workers`），点击卡片右侧 `配置 ▾` 展开详情。\n"
+                f"1. **打开连接与网关设置页**：在本地浏览器打开 `{base}/#settings/gateways`（或在主控首页点击右上 `设置` -> `连接与网关`，或点击连接卡右上 `通道设置`），找到第 2 类卡片 **「Cloudflare 专属固定网关」**（命令行 `--mode workers_dev`，兼容 `cf_workers` / `cloudflare_workers`），点击卡片右侧 `配置 ▾` 展开详情。\n"
                 "2. **生成一次性最小权限 API 令牌**：点击卡片内的 `第 1 步：打开 Cloudflare 预填权限页（支持 Google 快捷登录）`（跳转到 `https://dash.cloudflare.com/profile/api-tokens`），登录免费 Cloudflare 账号（无需绑信用卡），按页面预填的 Workers 脚本与账号读取权限生成并复制一次性 API Token。\n"
                 "3. **一键部署固定网关（约 3 秒 · 零外部二进制依赖 · 真实加密与边缘终结边界）**：回到本地控制台，将令牌粘贴到 `第 2 步：粘贴 API 令牌（部署后立即销毁）` 输入框（多账户时在下拉框选择目标账户），点击 `一键部署并开启（约 3 秒）`。\n"
                 "   - **纯 Python `443 WSS` 与 `256-bit` 隧道密钥鉴权**：采用纯 Python 标准库 `ssl.create_default_context()` 校验证书链，建立出站 **`443 WSS`（`TLS 1.2/1.3` 加密 WebSocket）** 多路复用长连接，**零外部二进制依赖**（无需安装 `Node.js`、`wrangler` 或 `cloudflared`）；本机以当前用户独占权限（Windows `icacls` / Unix `0600`）自动生成 **`256-bit`（64 位十六进制）`workers_tunnel_secret`**，Worker 端 `/_cosmos_tunnel` 采用常量时间比对（`constantTimeEqual`）防伪造挂载；自动生成形如 `https://cosmos-mcp-xxxx.<子域>.workers.dev/mcp` 的终身固定地址，受 Cloudflare Workers Free 每日 `100,000` 次请求上限（超限返 `1027`）及边缘默认反代读取超时 `125` 秒（`125s`）约束。\n"
@@ -252,27 +268,33 @@ def _build_topic_templates(port_placeholder: str) -> Dict[str, Dict[str, Any]]:
                 "   - AI 禁止执行永久物理删除命令，被清理的文件统一移入 `回收箱` 页签，可随时一键原位恢复。"
             ),
         },
-        "gemini_chatgpt": {
-            "topic": "gemini_chatgpt",
-            "title": "绑定网页版 Gemini（含手机端）与网页版 ChatGPT 操作指南",
-            "aliases": ("gemini_chatgpt", "gemini", "chatgpt", "host"),
+        "chatgpt_dot": {
+            "topic": "chatgpt_dot",
+            "title": "通过本地 Agent 在 ChatGPT Work 接入 DotWeb2PC",
+            "aliases": ("chatgpt_dot", "dot", "dotweb2pc", "chatgpt", "work", "host", "connectors", "connector"),
             "recommended_page": "studio",
             "markdown": (
-                "### 网页版 Gemini 与网页版 ChatGPT 绑定及日常使用指南\n\n"
-                f"在本地控制台首页 `{base}/` 顶部卡片可切换目标宿主并一键复制对应 HTTPS 地址：\n\n"
-                "1. **网页版 Google Gemini（含同账号手机端 Gemini App）**：\n"
-                "   - 在主控首页选中 `网页版 Gemini`，点击 `复制连接地址`（形如 `https://<域名>/mcp`）。**注意：不要把这个 `/mcp` 地址直接粘贴到浏览器地址栏里打开**，而是点 `打开 Gemini 连接器` 直接访问 **`https://gemini.google.com/customize/connectors`**（或从 Gemini 首页左下角菜单依次点击 `Personal Intelligence -> Connected Apps`）。\n"
-                "   - 在 `Connectors` 页面点击右上角 **`+ Custom`**，在 `Connect to an MCP server` 窗口的 **`MCP Server URL`** 配置栏粘贴刚才复制的 `https://<域名>/mcp`（`Additional settings` 保持默认折叠，无需填写 Client ID / Secret），点击 **`Next`** 进入授权确认页。\n"
-                "   - 同机浏览器打开授权确认页时会自动完成本机回环核验，核对 4 位防钓鱼码一致后点击 **「本机一键允许连接」**（若在手机或异地浏览器绑定，展开主控首页 `配对与已连会话` 查看并输入 **6 位动态配对码**）。\n"
-                "   - **关键设置**：绑定成功后，回到 `https://gemini.google.com/customize/connectors` 点开刚添加的连接器，将 **`App actions`** 设为 **`Always allow`**（切勿在聊天框单张工具确认卡上点单次允许，以免覆盖整组免审批设置）。\n"
-                "   - **推荐存入 Skills**：在主控首页展开 `首次绑定步骤与唤醒词` 点击 `复制 AI 守则`（或连接成功后复制顶部横幅的 `复制 AI 操作守则（推荐存入 Skills）`），粘贴保存到 Gemini 的 `Skills` 中。\n"
-                "   - **唤醒与手机同步**：新开对话首句输入 `@你在连接器里填写的名称`（例如 `@WebAI2PC` 或 `@Cosmos`，如：`@WebAI2PC 查看当前电脑状态与工作区文件`）。同一 Google 账号登录手机端 Gemini App 后无需重复配置即可直接调用。\n"
-            "2. **网页版 ChatGPT（`Work` 模式 `@Plugin Creator` 一键配置 · 装好后日常用 `Chat` 模式省额度 · 读写与只读双地址隔离）**：\n"
-            "   - **按账号类型选择端点**（按钮在公网网关就绪后自动开放）：\n"
-            "     - **Team / Business / Enterprise / Edu 工作区账号**：绑定全功能主地址 `https://<域名>/mcp`（开放全部 16 项代码读写、Office 修订与无窗口命令执行）。\n"
-            "     - **个人 Plus / Pro 订阅账号**：当平台策略对自建远程 MCP 仅放行 `read/fetch` 权限时，绑定只读地址 `https://<域名>/mcp/readonly`（开放 12 项只读分析工具，若账号已获写工具放行也可先试 `/mcp`）。\n"
-            "   - **阶段一 · 首次一键配置与授权**：在主控首页点击 **「复制一键配置提示词（发给 Work）」**（个人 Plus / Pro 点击 **「复制只读配置提示词（发给 Work）」**，或点 `仅复制地址` 手动填写），将复制出的提示词发送给新建的网页版 ChatGPT `Work` 模式对话，由 `@Plugin Creator` 优先按标准 OAuth 2.1 自动接入 `/mcp` 或 `/mcp/readonly`（若企业工作区封禁外部自定义 MCP 返回 `403`，提示词会自动利用本机签发的可撤销 `cmcp_` 服务端密钥改走内置 `ChatGPT Sites` 部署仅本人可见私有插件并补齐 `SKILL.md`，无需找管理员）。弹出 `/consent` 授权页时，同机浏览器命中 `127.0.0.1` 回环直接点 `本机一键允许连接`（若在 `Work` 云端受控浏览器点 `Take over` 打开 `/consent`，则输入主控首页 `6` 位动态配对码）。\n"
-            "   - **阶段二 · 日常使用分工与守则存放**：连接器安装后同账号下 `Chat` 模式与 `Work` 模式共享（唤醒时输入 `@你在连接器里填写的名称`，默认 `@WebAI2PC`），以 **`pc_get_status`（`get_status`）实际调用成功**作为接通标准。日常查改本地代码、修 Office、跑无窗口命令与 Python 测试优先切回 **`Chat` 模式**调用（响应快，走普通对话限额，零消耗 `Work / Codex` 智能体额度）；需要结合受控浏览器、跨邮件/Slack/网盘做长程多步交付或配置 `Scheduled Tasks` 定时任务时用 **`Work` 模式**调用（消耗 `Work / Codex` 智能体额度）。操作守则在工作区/桌面端/插件包可存入原生 `Skills`，网页版 `Chat` 与 `Work` 模式均可粘贴进 `Project（项目）Instructions` 或自定义指令复用。"
+                "### DotWeb2PC（ChatGPT Dot 专用）单号接入流程\n\n"
+                f"1. **在接入向导生成部署提示词**：打开本地控制台 `{base}/`，点击 `接入向导` → `懒人式 Agent 一键部署` 步骤 1。按实际情况勾选 VPS / 域名（都没有也能用，会走内置 OpenSSH 网关 `srv.us` 或 Cloudflare Workers 网关），选择开发环境（Claude Code / Codex）、Dot 自动化浏览器（内置浏览器推荐 / Firefox / Chrome / Edge / Safari）、工作目录与认证方式（默认 OAuth；专用密钥 PAT 只填在服务端 Secrets 中），点击 `生成 Agent 一键部署提示词` 并复制。只需只读查阅时使用 `/mcp/readonly`，读写开发使用 `/mcp`。\n"
+                "2. **交给本地 Agent 自动配置**：把复制的提示词发给本地的 **Claude Code** 或 **Codex**。本地 Agent 会同步配套文件（`dotctl.py`、浏览器适配说明、工作守则、Mac / Windows 工具链桥接脚本），先打开不带调试端口的「登录窗口」（你在里面登录 ChatGPT，并把自己的 Dot 页面打开一次；新号先完成 Dot 起名引导，这个窗口先别关），部署传话子代理并核验网关，最后输出一段「连接指令」。\n"
+                "3. **在登录窗口创建并授权插件**：还在这个登录窗口里，亲自把连接指令粘贴到 **ChatGPT Work（Dot）** 新对话，从 `@` 列表选中 `Plugin Creator` 再发送（自动化写入的 `@Plugin Creator` 只是普通文字，Agent 不能代发），创建仅自己可用的 `DotWeb2PC` 插件，名称不要改。Business / Team 工作区只有所有者或管理员能创建自定义 MCP 插件，否则到 `Plugins → + → Add custom MCP server` 手动添加（名称 `DotWeb2PC`、填 MCP 地址、选 OAuth）。在授权页核对设备、域名与访问范围后亲自授权。不要在自动化窗口（带调试端口、由 `dotctl` 驱动）里登录或授权：Cloudflare 会反复验证，授权回调回不到 ChatGPT。不要把配对码或密钥发到对话里。\n"
+                "4. **测试连接与首句验证**：回到向导点击 `测试连接`，然后在 ChatGPT Dot 新对话中发送 `@DotWeb2PC 请调用 pc_get_status，确认电脑名称与已开放的工作目录。`，核对返回的设备和工作目录均正确即算接通。接通后关闭登录窗口，之后由 `dotctl launch` 以自动化模式重新打开。\n"
+                f"5. **模型与优化插件**：打开 `{base}/#settings/claude-dot`（设置 → `模型与 Dot 插件`）可调整开发环境、Dot 传话模型（Claude Code 推荐 `Claude Opus 5.5 · Medium`，Codex 推荐 `GPT 6.2 Sol · Medium`）以及 7 项 **Dot Astra Agent 优化插件**（Astra 工作守则、VPS 隧道隔离、Dot 用量归因、开发权限保持、浏览器自检、Mac 工具链桥接、Windows 工具链桥接；两个工具链桥接适用于 Linux 虚拟机调用宿主 Mac / Windows 工具链，真机保持开启也不影响，默认全部开启），改完点 `同步插件`。如需多账号轮换，请查看 `pc_get_status(guide=\"dot_pool\")`。"
+            ),
+        },
+        "dot_pool": {
+            "topic": "dot_pool",
+            "title": "多号池配置与自动切号（多个 ChatGPT 账号轮换）",
+            "aliases": ("dot_pool", "pool", "accounts", "multi_account", "account_pool", "failover"),
+            "recommended_page": "studio",
+            "markdown": (
+                "### 多号池：多个 ChatGPT 账号轮换与限额自动切号\n\n"
+                f"多号池位于本地控制台主控首页（`{base}/`）的 **「多号池」** 卡片（不在设置页中），用于在某个 ChatGPT 账号达到用量上限时自动切换到下一个可用账号。浏览器模式使用独立隔离 Profile（由浏览器自身保留会话与 Cookie，不保存明文密码；若导入外部 Profile 则仍位于本地浏览器目录）；API 模式通过 `core/crypto_box.py`（已安装 `cryptography` 时用 `AES-256-GCM`，缺省回退标准库 Encrypt-then-MAC，配合 DPAPI / Keychain / POSIX `0600` 本地根密钥）加密保存 Access Token 及可选会话 Cookie，并保存非敏感槽位元数据（`id`、标签、房间/Dot ID、过期时间等），支持在控制台逐槽位删除及通过 `cosmos-mcp uninstall --purge` 清理状态目录。\n\n"
+                "1. **在接入向导提前开启（可选）**：在向导步骤 1 勾选「启用多号池（多个 ChatGPT 账号轮换）」并填写账号数量（2–10），生成的本地 Agent 提示词会自动带上号池配置步骤。\n"
+                "2. **安装内置浏览器并添加账号槽位**：在主控台「多号池」卡片顶部点 `安装内置浏览器` 一键下载并校验安装独立的 Firefox ESR（不依赖本机浏览器，也可随时 `检查更新` 或 `卸载`）。随后点 `+ 添加账号`，默认选中 `内置浏览器（推荐）`（也可改选本机 Firefox / Chrome / Edge / Safari），填写账号别名、调试端口、优先级（越小越先）和状态。每个槽位使用独立的浏览器 Profile，登录态互不影响。保存后点槽位的 `登录` 打开登录窗口（不带调试端口），在里面登录该 ChatGPT 账号，并把这个号的 Dot 页面打开一次（新号先完成 Dot 起名引导）。\n"
+                "3. **每个号都要单独接入并授权一次（关键）**：还在这个登录窗口里，亲自粘贴同一段连接指令并从 `@` 列表选中 `Plugin Creator` 再发送（Agent 不能用自动化代发），创建该账号自己的插件并亲自授权（Business / Team 工作区只有所有者或管理员能创建，否则到 `Plugins → + → Add custom MCP server` 手动添加）。插件名在每个号上必须完全一致（默认 `DotWeb2PC`；`dotctl` 每条消息都写 `@DotWeb2PC`，改用别的名字要同步设置 `DOTBOT_MCP_MENTION`），否则切到这个号时 Dot 找不到插件。授权后让 Dot 调用 `pc_get_status` 确认，再关闭登录窗口：内置浏览器 / Firefox 槽位会自动从该 Profile 的浏览历史记下这个号的「Dot 页面地址」，之后由 `dotctl --account <ID> launch` 以自动化模式重新打开、`dotctl --account <ID> status` 自检。自动化窗口（卡片上显示「运行中（自动化）」）只给 `dotctl` 用，不要在里面登录或授权：Cloudflare 会反复验证，授权回调回不到 ChatGPT；需要重新授权时先点 `关闭窗口` 再点 `登录`。只登录、不授权的号切过去后无法访问你的电脑。\n"
+                "4. **自动切号、冷却与续跑**：打开卡片右上角的 `自动切号` 开关并设置 `冷却` 分钟数（默认 300）。`dotctl` 读到 Dot 回复里的用量上限提示时，会把当前号标为冷却并切到下一个可用号；也可随时手动点 `设为当前`、`标限切号` 或 `恢复待命`。切号后，未完成的那一轮用 `dotctl retry` 在新号上重发；任务上下文文档保存在本机，新号的 Dot 可以接着读取。自动切号要求 `dotctl` 能访问本机 Studio（Agent 部署时会配置 `DOTWEB2PC_STUDIO_URL`）。\n"
+                "5. **在 macOS 上使用 Safari（macOS 14+）**：在 macOS 14（Sonoma）及以上，先在 Safari 通过「描述文件」为每个号建一个独立描述文件；槽位浏览器选「Safari（描述文件隔离 · macOS 14+）」，填写「Safari 描述文件名称」和这个号的「Dot 页面地址」；在 Safari 设置 → 高级 勾选「显示网页开发者功能」，再在「开发」菜单勾选「允许来自 Apple 事件的 JavaScript」，首次运行时在系统弹窗里允许终端控制 Safari。Safari 槽位的 `登录` 按钮不会自动开窗，而是显示操作步骤。"
             ),
         },
         "packs_and_skills": {
@@ -286,7 +308,7 @@ def _build_topic_templates(port_placeholder: str) -> Dict[str, Dict[str, Any]]:
                 f"   - 打开 `{base}/#settings/tools`（设置 -> `工具与扩展`）。\n"
                 "   - 打开 **「受管浏览器包」**（`browser`）：AI 可启动独立隔离浏览器完成网页查阅与截图，不触碰你的个人浏览器窗口。\n"
                 "   - 打开 **「桌面窗口操控包」**（`desktop`）：提供离屏窗口画面感知与受控界面辅助，检测到你正在操作键鼠时自动礼让（注：切入 `只读` 档位时扩展包会自动暂时关闭以保障只读边界）。\n"
-                "   - 网页端连接器会在会话初始化时缓存工具列表；新开启扩展包后，在 Gemini 或 ChatGPT 新开一个对话（或在连接器设置点刷新）即可看到新增工具（由默认 16 项增至最多 18 项）。\n"
+                "   - 网页端连接器会在会话初始化时缓存工具列表；新开启扩展包后，在 ChatGPT Dot 新开一个对话（或在连接器设置点刷新）即可看到新增工具（由默认 16 项增至最多 18 项）。\n"
                 "2. **修改多设备工具前缀（`tool_prefix`）**：\n"
                 f"   - 单台电脑保持默认 `pc`（工具名形如 `pc_read_file`）即可；若需要将多台电脑同时接入同一个网页对话，可在 `{base}/#settings/tools` 的 **「多设备工具前缀」** 输入如 `desk` 或 `laptop` 并点击 `保存工具前缀` 加以区分。\n"
                 "3. **技能管理与三级 AST 安全体检**：\n"
@@ -304,14 +326,14 @@ def _build_topic_templates(port_placeholder: str) -> Dict[str, Dict[str, Any]]:
             "markdown": (
                 "### 常见问题排查速查\n\n"
                 "1. **双击启动脚本提示缺少文件或无法自举**：\n"
-                "   - 下载 `.zip` 压缩包后，请先 **右键「全部解压缩」到普通文件夹**（如 `D:\\WebAI2PC`），再进入解压后的文件夹双击 `一键启动_Cosmos_MCP.bat`，不要在压缩软件预览窗口内直接双击运行。\n"
+                "   - 下载 `.zip` 压缩包后，请先 **右键「全部解压缩」到普通文件夹**（如 `D:\\DotWeb2PC`），再进入解压后的文件夹双击 `一键启动_Cosmos_MCP.bat`，不要在压缩软件预览窗口内直接双击运行。\n"
                 "2. **中国大陆使用 `*.workers.dev` 授权页打不开、后台隧道超时重连或 `NO_PROXY` 冲突**：\n"
                 "   - `*.workers.dev` 在国内存在全量 DNS 污染（裸连 `100%` 超时）。未绑自定义域名时，**本机运行期间须保持系统 HTTP/HTTPS 代理（Clash / Mihomo / v2rayN 或 `HTTPS_PROXY` / `WSS_PROXY`）常开且分流规则覆盖 `*.workers.dev`**（首次 `/consent` 授权若规则漏掉 `*.workers.dev` 可临时切全局完成授权，但切回规则模式后日常仍须确保 `*.workers.dev` 走代理；若配置了 `NO_PROXY` 必须保留 `127.0.0.1,localhost,::1` 且勿写入 `*` 或 `*.workers.dev`）。国内免代理方案：在 `#settings/gateways` 第 2 类卡片绑定同账号下 Cloudflare Active Zone 自定义域名（并关闭该域名 `Bot Fight Mode`、跳过 `/mcp*` 与 OAuth 托管质询），或改用第 1 类 `*.srv.us` / 第 3 类自有云服务器。\n"
                 "3. **首次启用 `*.trycloudflare.com` 或 `cloudflare_token` 下载 `cloudflared` 缓慢**：\n"
                 "   - 两条隧道均需官方 `cloudflared` 二进制（首次自动从 GitHub Releases 下载至状态目录 `bin/`）；国内无代理环境可开启系统代理、配置环境变量 `COSMOS_CLOUDFLARED_MIRROR` 指向 HTTPS 镜像前缀，或预先将 `cloudflared` 装入系统 `PATH`（通道 2 `workers_dev` 与通道 1 `*.srv.us` 均无需 `cloudflared`）。\n"
                 "4. **授权页上的「4 位核对码」与「6 位动态配对码」有什么区别**：\n"
                 "   - **4 位核对码**：防钓鱼核对标识，同机浏览器自动回环验证时用于肉眼确认当前授权页确实连向你自己的电脑，无需手输密码。\n"
-                "   - **6 位动态配对码**：当你在网页版 ChatGPT `Work` 模式的云端受控浏览器内点 `Take over` 打开授权页、在手机浏览器或异地电脑绑定，或使用开启严格隐私拦截的浏览器（如 Brave / Safari）无法走本机 `127.0.0.1` 回环时，展开主控首页 `配对与已连会话` 复制当前的 **6 位码** 填入授权页即可通过验证（若均受阻也可填下方的 20 位固定备用口令）。\n"
+                "   - **6 位动态配对码**：当你在网页版 ChatGPT `Work` 模式的云端受控浏览器内点 `Take over` 打开授权页、在手机浏览器或异地电脑绑定，或使用开启严格隐私拦截的浏览器（如 Brave / Safari）无法走本机 `127.0.0.1` 回环时，在主控首页展开 `已连会话` → `异地 / 手机手动配对码（同机一键授权无需使用）`，点击 `复制 6 位码`，核对授权页与设备后由本人填写。\n"
                 "5. **配置开机自启、防休眠与默认 Python 环境**：\n"
                 f"   - 打开 `{base}/#settings/runtime`（设置 -> `环境与系统`），可开启 **「开机自动启动」**、**「插电防自动休眠」**（注意笔记本物理合盖仍会触发硬件休眠断网，合盖使用需在系统电源设置将合盖动作改为「不采取任何操作」）与 **「显示系统托盘状态图标」**，也可在此指定项目默认 Python / Conda 解释器路径。"
             ),
@@ -321,18 +343,19 @@ def _build_topic_templates(port_placeholder: str) -> Dict[str, Dict[str, Any]]:
 
 def _compose_all_tutorials_markdown(topics_map: Dict[str, Dict[str, Any]], *, port_note: str) -> str:
     sections = [
-        f"# WebAI2PC (Cosmos MCP v{PRODUCT_VERSION}) AI 可读配置与使用教程\n\n"
-        f"> 本手册面向 AI 助手（Gemini / ChatGPT）与用户，涵盖本地控制台页面导航、Cloudflare 免费终身固定网址配置、3 类网关对比、工作目录与 4 档权限切换、双宿主绑定步骤及常见排障。{port_note}",
+        f"# DotWeb2PC（ChatGPT Dot 专用）配置与使用教程 v{PRODUCT_VERSION}\n\n"
+        f"> 本手册涵盖本地控制台、Cloudflare 固定网址、3 类网关、工作目录、4 档权限、ChatGPT Work 绑定与常见排障。{port_note}",
         topics_map["overview"]["markdown"],
         topics_map["cloudflare"]["markdown"],
         topics_map["gateways"]["markdown"],
         topics_map["permissions"]["markdown"],
-        topics_map["gemini_chatgpt"]["markdown"],
+        topics_map["chatgpt_dot"]["markdown"],
+        topics_map["dot_pool"]["markdown"],
         topics_map["packs_and_skills"]["markdown"],
         topics_map["troubleshooting"]["markdown"],
         (
-            "### 附：给任何未连接 MCP 的 AI 助手的快捷引导提示词\n\n"
-            "若用户尚未完成首次连接，可将本手册链接（`<网关或仓库地址>/tutorials.md`）或全文发给任意 Gemini / ChatGPT，并附上需求（例如：「请阅读这份 WebAI2PC 教程，一步步教我配置 Cloudflare 固定网址并连上 Gemini」）；若 AI 已连接本机 MCP，可直接调用 `pc_get_status(guide=\"cloudflare\", open_page=\"cloudflare\")` 一边为用户打开本地对应设置页，一边按步骤指导操作。"
+            "### 附：配置帮助\n\n"
+            "首次连接时可在 ChatGPT Work 工作区附上这份教程和具体问题。已连接时可通过 `pc_get_status(guide=\"chatgpt_dot\")` 再次查看配置步骤。"
         ),
     ]
     return "\n\n".join(sections) + "\n"
@@ -347,7 +370,7 @@ def _build_catalog_for_port(port_str: str, *, is_public_static: bool = False) ->
     )
     base_topics["all"] = {
         "topic": "all",
-        "title": f"WebAI2PC (Cosmos MCP v{PRODUCT_VERSION}) 完整配置与排障手册",
+        "title": f"DotWeb2PC（ChatGPT Dot 专用）配置与排障手册 v{PRODUCT_VERSION}",
         "aliases": ("all", "full", "manual", "tutorials", "llms"),
         "recommended_page": "tutorials",
         "markdown": _compose_all_tutorials_markdown(base_topics, port_note=note),

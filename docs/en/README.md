@@ -34,14 +34,10 @@ This directory hosts **WebAI2PC**'s step-by-step tutorials, search-intent topic 
   <img alt="WebAI2PC Four Safety Guardrails" src="../../assets/readme/safety-light.svg#gh-light-mode-only" width="100%" />
 </p>
 
-## 4. Core Scenarios & Local OAuth Consent UI
+## 4. Core Scenarios Overview
 
 <p align="center">
-  <img src="../../assets/readme/bento-grid.png" alt="WebAI2PC Core Scenarios Overview" width="100%" />
-</p>
-
-<p align="center">
-  <img src="../../assets/readme/studio-oauth-mobile.png" alt="WebAI2PC Same-Machine OAuth 2.1 Consent Page & Mobile Console" width="100%" />
+  <img src="../../assets/readme/bento-grid.png" alt="DotWeb2PC Core Scenarios Overview" width="100%" />
 </p>
 
 ## 5. Quick Reference: 16 Default Built-In Tools

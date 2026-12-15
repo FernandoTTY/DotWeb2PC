@@ -1,0 +1,148 @@
+#!/bin/bash
+# onmac DIR CMD [ARGS...] - run CMD on a remote macOS host in the mapped folder (for toolchains installed only on macOS,
+# such as Flutter, Dart, Rust, Xcode, Java, or Android SDK).
+# Required environment variables:
+#   ONMAC_LOCAL_ROOT   Local shared root directory (e.g. /mnt/shared/Home)
+#   ONMAC_REMOTE_ROOT  Corresponding macOS root directory (e.g. /Users/<user>)
+# Optional environment variables:
+#   ONMAC_SSH_HOST     SSH host alias or user@host (default: mac)
+# Paths in DIR and ARGS under ONMAC_LOCAL_ROOT are mapped to ONMAC_REMOTE_ROOT, and remote paths in output are mapped back.
+# Exit code = CMD's exit code.
+# Example:
+#   ONMAC_LOCAL_ROOT=/mnt/shared/Home ONMAC_REMOTE_ROOT=/Users/<user> \
+#     onmac /mnt/shared/Home/projects/my-app flutter analyze lib/main.dart
+set -u
+
+SSH_HOST="${ONMAC_SSH_HOST:-mac}"
+LOCAL_ROOT="${ONMAC_LOCAL_ROOT:-}"
+REMOTE_ROOT="${ONMAC_REMOTE_ROOT:-}"
+
+if [ -z "$LOCAL_ROOT" ] || [ -z "$REMOTE_ROOT" ]; then
+  echo "onmac: ONMAC_LOCAL_ROOT and ONMAC_REMOTE_ROOT must be set (optional: ONMAC_SSH_HOST, default 'mac')." >&2
+  exit 2
+fi
+
+while [ "$LOCAL_ROOT" != "/" ] && [ "${LOCAL_ROOT%/}" != "$LOCAL_ROOT" ]; do
+  LOCAL_ROOT="${LOCAL_ROOT%/}"
+done
+while [ "$REMOTE_ROOT" != "/" ] && [ "${REMOTE_ROOT%/}" != "$REMOTE_ROOT" ]; do
+  REMOTE_ROOT="${REMOTE_ROOT%/}"
+done
+[ -z "$LOCAL_ROOT" ] && LOCAL_ROOT="/"
+[ -z "$REMOTE_ROOT" ] && REMOTE_ROOT="/"
+
+if [ "$REMOTE_ROOT" = "/" ]; then
+  echo "onmac: ONMAC_REMOTE_ROOT cannot be '/' (mapping remote filesystem root '/' is not supported)." >&2
+  exit 2
+fi
+
+LOCAL_PREFIX="${LOCAL_ROOT%/}"
+REMOTE_PREFIX="${REMOTE_ROOT%/}"
+
+REMOTE_PATH="$REMOTE_PREFIX/development/flutter/bin:$REMOTE_PREFIX/.cargo/bin:$REMOTE_PREFIX/.local/bin:$REMOTE_PREFIX/development/jdk-17/bin:$REMOTE_PREFIX/Library/Android/sdk/platform-tools:$REMOTE_PREFIX/Library/Android/sdk/cmdline-tools/latest/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+
+if [ $# -lt 2 ]; then
+  echo "usage: onmac DIR CMD [ARGS...]   (DIR must be under $LOCAL_ROOT)" >&2
+  exit 2
+fi
+
+dir=$(realpath -m -- "$1"); shift
+if [ "$LOCAL_ROOT" = "/" ]; then
+  case "$dir" in
+    /*) ;;
+    *) echo "onmac: $dir is not under $LOCAL_ROOT (ONMAC_LOCAL_ROOT)" >&2; exit 2 ;;
+  esac
+else
+  case "$dir" in
+    "$LOCAL_ROOT"|"$LOCAL_ROOT"/*) ;;
+    *) echo "onmac: $dir is not under $LOCAL_ROOT (ONMAC_LOCAL_ROOT)" >&2; exit 2 ;;
+  esac
+fi
+
+to_remote() {
+  local a=$1
+  if [ "$LOCAL_ROOT" = "/" ]; then
+    case "$a" in
+      /) a="$REMOTE_ROOT" ;;
+      /*) a="$REMOTE_PREFIX$a" ;;
+    esac
+  else
+    case "$a" in
+      "$LOCAL_ROOT") a="$REMOTE_ROOT" ;;
+      "$LOCAL_ROOT"/*) a="$REMOTE_PREFIX${a#"$LOCAL_ROOT"}" ;;
+    esac
+  fi
+  printf '%q' "$a"
+}
+
+map_output() {
+  local line out rest before after prev next left_ok has_nl
+  while true; do
+    if IFS= read -r line; then
+      has_nl=1
+    else
+      has_nl=0
+      [ -n "$line" ] || break
+    fi
+    if [ "$REMOTE_ROOT" = "$LOCAL_ROOT" ]; then
+      out="$line"
+    else
+      out=""
+      rest="$line"
+      while [[ "$rest" == *"$REMOTE_ROOT"* ]]; do
+        before="${rest%%"$REMOTE_ROOT"*}"
+        after="${rest#*"$REMOTE_ROOT"}"
+        if [ -n "$before" ]; then
+          prev="${before: -1}"
+        elif [ -n "$out" ]; then
+          prev="${out: -1}"
+        else
+          prev=""
+        fi
+        case "$prev" in
+          ""|[[:space:]]|\'|\"|\`|=|:|\;|,|\(|\[|\{|\<)
+            left_ok=1
+            ;;
+          *)
+            left_ok=0
+            ;;
+        esac
+        if [ "$left_ok" -eq 0 ]; then
+          out+="${before}${REMOTE_ROOT}"
+          rest="$after"
+          continue
+        fi
+        next="${after:0:1}"
+        case "$next" in
+          "/")
+            out+="${before}${LOCAL_PREFIX}/"
+            rest="${after#/}"
+            ;;
+          ""|[[:space:]]|\'|\"|:|\;|,|\)|\]|\}|\>)
+            out+="${before}${LOCAL_ROOT}"
+            rest="$after"
+            ;;
+          *)
+            out+="${before}${REMOTE_ROOT}"
+            rest="$after"
+            ;;
+        esac
+      done
+      out+="$rest"
+    fi
+    if [ "$has_nl" -eq 1 ]; then
+      printf '%s\n' "$out"
+    else
+      printf '%s' "$out"
+    fi
+  done
+}
+
+remote="export PATH=$(printf '%q' "$REMOTE_PATH") LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8; cd $(to_remote "$dir") &&"
+for a in "$@"; do
+  remote+=" $(to_remote "$a")"
+done
+
+ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=30 "$SSH_HOST" "$remote" 2>&1 \
+  | map_output
+exit "${PIPESTATUS[0]}"

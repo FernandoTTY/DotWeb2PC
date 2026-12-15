@@ -460,7 +460,7 @@ def test_fix6_fix7_fix8_ui_csrf_sync_password_redaction_update_and_uninstall(
     # Check `[at]Cosmos` is completely absent from `index.html`
     html_src = (REPO_ROOT / "src" / "cosmos_mcp" / "studio" / "static" / "index.html").read_text(encoding="utf-8")
     assert "[at]Cosmos" not in html_src
-    assert "@连接器名称" in html_src
+    assert '<code id="ob-wake-preview-code">@DotWeb2PC 调用 pc_get_status</code>' in html_src
 
     st_dir = tmp_path / "st_fix678"
     ws_dir = tmp_path / "ws_fix678"

@@ -658,8 +658,8 @@ def test_studio_tools_i18n_ux_toast_tree_primary_l4_reboot_dual_stop_and_readmes
     js_txt = (REPO_ROOT / "src" / "cosmos_mcp" / "studio" / "static" / "studio.js").read_text(encoding="utf-8")
     routes_txt = (REPO_ROOT / "src" / "cosmos_mcp" / "studio" / "routes.py").read_text(encoding="utf-8")
     bp_txt = (REPO_ROOT / "src" / "cosmos_mcp" / "studio" / "static" / "brand-packs.js").read_text(encoding="utf-8")
-    readme_zh = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-    readme_en = (REPO_ROOT / "README_EN.md").read_text(encoding="utf-8")
+    readme_zh = (REPO_ROOT / "README_CN.md").read_text(encoding="utf-8")
+    english_readmes = [(REPO_ROOT / name).read_text(encoding="utf-8") for name in ("README.md", "README_EN.md")]
 
     # 1) Fixed viewport `.toast-banner` & PAT `<select>` right padding
     assert "z-index: 9999;" in css_txt
@@ -694,9 +694,10 @@ def test_studio_tools_i18n_ux_toast_tree_primary_l4_reboot_dual_stop_and_readmes
     assert "./AGENTS.md" in readme_zh and "./agent.md" in readme_zh and "./CLAUDE.md" in readme_zh
     assert "ctx_rev" in readme_zh and "工具与扩展" in readme_zh
     assert "\n---\n" not in readme_zh
-    assert "./AGENTS.md" in readme_en and "./agent.md" in readme_en and "./CLAUDE.md" in readme_en
-    assert "ctx_rev" in readme_en and "Tools & Extensions" in readme_en
-    assert "\n---\n" not in readme_en
+    for readme_en in english_readmes:
+        assert "./AGENTS.md" in readme_en and "./agent.md" in readme_en and "./CLAUDE.md" in readme_en
+        assert "ctx_rev" in readme_en and "Tools & Extensions" in readme_en
+        assert "\n---\n" not in readme_en
 
     # 6) Live Studio API verification: `get_autostart_status(state_root=...)`, `reset_l4_on_reboot`, and dual stop
     import cosmos_mcp.studio.routes as studio_routes

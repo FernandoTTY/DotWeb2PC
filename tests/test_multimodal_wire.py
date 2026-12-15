@@ -981,7 +981,7 @@ def test_tool_schemas_dispatcher_passthrough_skill_doc_and_hygiene(tmp_path: Pat
 
     # 3) `host_skills/SKILL.md` contract & pure-stdlib / zero-private-leak hygiene check
     skill_md = (REPO_ROOT / "host_skills" / "SKILL.md").read_text(encoding="utf-8")
-    for token in ("crop_box", "render=", "start_sec", "task_mode_howto", "artifacts/", "append_base64", "expected_sha256"):
+    for token in ("DotWeb2PC", "## 1. 自动生成提示词", "## 2. 发给 ChatGPT Work 工作区创建插件", "## 3. 测试连接", "pc_get_status"):
         assert token in skill_md, f"Expected `{token}` in host_skills/SKILL.md"
 
     stdlib_names = set(sys.stdlib_module_names) | {"__future__", "cosmos_mcp"}

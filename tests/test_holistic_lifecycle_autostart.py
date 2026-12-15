@@ -366,3 +366,58 @@ def test_req4_autostart_boot_l4_fallback_and_persistent_vs_ordinary_stop_semanti
     assert stop_da_doc["persistent"] is True
     assert stop_da_doc["autostart_disabled"] is True
     assert disable_called == [True]
+
+
+def test_linux_disable_autostart_never_touches_live_systemd_for_foreign_home(tmp_path, monkeypatch):
+    """A home_dir without our unit file must not reach the real user manager.
+
+    `systemctl --user disable <unit>` always talks to the live session manager, so a
+    sandboxed uninstall (fake home) used to remove the real installation's autostart link.
+    """
+    import subprocess as _sp
+
+    from cosmos_mcp.launcher import autostart as _as
+
+    calls = []
+
+    def _fake_run(cmd, *a, **kw):
+        calls.append(list(cmd))
+        return _sp.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(_as.subprocess, "run", _fake_run)
+    monkeypatch.setattr(_as.shutil, "which", lambda name: "/usr/bin/" + name)
+
+    res = _as.disable_autostart(
+        state_root=tmp_path / "st",
+        prefix="pc",
+        platform_name="linux",
+        home_dir=tmp_path / "fake_home",
+        run_ctl=True,
+    )
+    assert res["ok"] is True
+    assert res["removed"] is False
+    assert not any("systemctl" in c[0] for c in calls), calls
+
+    # With our own unit file present, disable + daemon-reload still run.
+    st = tmp_path / "st2"
+    st.mkdir()
+    home = tmp_path / "home2"
+    unit_dir = home / ".config" / "systemd" / "user"
+    unit_dir.mkdir(parents=True)
+    unit_name = _as.linux_unit_name("pc")
+    (unit_dir / unit_name).write_text(
+        f"[Service]\nExecStart=/x/python3 -m cosmos_mcp.launcher.cli start --state-dir {st}\n",
+        encoding="utf-8",
+    )
+    calls.clear()
+    res2 = _as.disable_autostart(
+        state_root=st,
+        prefix="pc",
+        platform_name="linux",
+        home_dir=home,
+        run_ctl=True,
+        is_default_state_root=False,
+    )
+    assert res2["removed"] is True
+    assert ["systemctl", "--user", "disable", unit_name] in calls
+    assert ["systemctl", "--user", "daemon-reload"] in calls

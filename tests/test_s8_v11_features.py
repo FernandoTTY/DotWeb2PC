@@ -496,7 +496,14 @@ def test_v12_srvus_priority_tray_noloopback_real_at_wake_and_wheels_bundle(
     studio_js = (repo_root / "src" / "cosmos_mcp" / "studio" / "static" / "studio.js").read_text(encoding="utf-8")
     assert ("[" + "at" + "]") not in studio_js
     assert "String.fromCharCode(64)" in studio_js
-    assert "probeWorkersDevReachabilitySilent" in studio_js
+    # The gateway snapshot, not an extra reachability probe, now drives the card.
+    assert 'public_https_ready: Boolean(effMode === "workers_dev" && conn.public_https_ready)' in studio_js
+    assert 'renderSingleGatewayCardSlot("workers_dev", card2, wdSlot)' in studio_js
+    assert 'st === "ready" && isSafeHttpsUrl(slot.mcp_url)' in studio_js
+    ready, connecting = studio_js.split("if (readyMcp) {", 1)[1].split("} else {", 1)
+    assert 'copyBtn.disabled = false' in ready and 'copyBtn.setAttribute("data-url", readyMcp)' in ready
+    connecting = connecting.split("} else if (cfgBase)", 1)[0]
+    assert 'copyBtn.disabled = true' in connecting and 'copyBtn.setAttribute("data-url", "")' in connecting
 
     # 2) Tray menu & clipboard copy strictly block `http://127.0.0.1` in remote modes before HTTPS is ready
     snap_connecting = {"port": 18310, "mode": "public_gateway", "mcp_url": "", "tunnel_ready": False}

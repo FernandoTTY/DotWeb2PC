@@ -230,6 +230,7 @@ from cosmos_mcp.protocol.dispatcher import KernelDispatcher, SafetyBand, ToolSpe
 from cosmos_mcp.protocol.ergonomics import (
     apply_dynamic_session_id_schema,
     is_mindboard_configured_or_available,
+    render_dot_skill_markdown,
     resolve_effective_mindboard_policy,
 )
 from cosmos_mcp.protocol.oauth import (
@@ -269,12 +270,13 @@ from cosmos_mcp.core.config import (
     normalize_annotation_mode,
     normalize_prefix,
 )
-from cosmos_mcp.protocol.skill_renderer import (
-    build_server_instructions,
-    build_tool_description,
-    render_minimal_public_skill_markdown,
-    render_skill_markdown,
+from cosmos_mcp.protocol.jsonrpc_lite import (
+    _adapt_chatgpt_first_text,
+    build_mindboard_instructions as build_mindboard_instructions,
+    build_server_instructions_with_mindboard,
+    is_openai_chatgpt_user_agent as is_openai_chatgpt_user_agent,
 )
+from cosmos_mcp.protocol.skill_renderer import build_tool_description
 
 LOGGER = logging.getLogger("cosmos_mcp.transport")
 
@@ -765,7 +767,7 @@ _IPI_PHRASE_RES = [
 
 
 def _is_google_mcp_client(user_agent: str = "") -> bool:
-    """Return True iff the request originates from Google Cloud Connector / Web Gemini (`User-Agent` contains `google`)."""
+    """Legacy source marker used only to keep untrusted external output sanitization intact."""
     ua = (user_agent or "").strip().lower()
     return ua == "google" or ua.startswith("google/") or "google-mcp" in ua or "google" in ua
 
@@ -862,57 +864,12 @@ def sanitize_ipi_payload(
 sanitize_ipi_value = sanitize_ipi_payload
 
 
-HOST_GEMINI_WEB: str = "gemini_web"
 HOST_CHATGPT_WEB: str = "chatgpt_web"
 HOST_GENERIC_MCP: str = "generic_mcp"
-MAX_GEMINI_BINARY_RESOURCE_BYTES: int = 700 * 1024
-GEMINI_TASK_MODE_HOWTO: str = (
-    "Step 1: Decode the Base64 from the spilled tool_output_artifacts .txt file (or the MIME field) into "
-    "<workspace_dir>/artifacts/<name>.<ext>; Step 2: In the next turn, open <workspace_dir>/artifacts/<name>.<ext> "
-    "with your local file viewer to natively inspect audio prosody/clipping, video frames+audio, or full PDF page screenshots."
-)
-_WIRE_EXT_MAP: Dict[str, str] = {
-    "image/png": "png",
-    "image/jpeg": "jpg",
-    "image/jpg": "jpg",
-    "image/webp": "webp",
-    "image/gif": "gif",
-    "image/bmp": "bmp",
-    "image/svg+xml": "svg",
-    "image/tiff": "tiff",
-    "image/avif": "avif",
-    "image/heic": "heic",
-    "image/heif": "heif",
-    "audio/wav": "wav",
-    "audio/x-wav": "wav",
-    "audio/wave": "wav",
-    "audio/mpeg": "mp3",
-    "audio/mp3": "mp3",
-    "audio/mp4": "m4a",
-    "audio/x-m4a": "m4a",
-    "audio/m4a": "m4a",
-    "audio/aac": "aac",
-    "audio/ogg": "ogg",
-    "audio/opus": "opus",
-    "audio/flac": "flac",
-    "audio/x-flac": "flac",
-    "video/mp4": "mp4",
-    "video/webm": "webm",
-    "video/quicktime": "mov",
-    "video/x-matroska": "mkv",
-    "application/pdf": "pdf",
-}
-
-
-def _decoded_b64_byte_len(b64_str: str) -> int:
-    clean = re.sub(r"\s+", "", str(b64_str or ""))
-    if not clean:
-        return 0
-    try:
-        padded = clean + ("=" * (-len(clean) % 4))
-        return len(base64.b64decode(padded, validate=False))
-    except Exception:
-        return (len(clean) * 3) // 4
+# Import compatibility only: no alternate wire mode or sandbox instructions.
+HOST_GEMINI_WEB = HOST_GENERIC_MCP
+MAX_GEMINI_BINARY_RESOURCE_BYTES = 700 * 1024
+GEMINI_TASK_MODE_HOWTO = ""
 
 
 def _normalize_mcp_resource_uri(raw_uri: Any, fallback_name: str = "resource") -> str:
@@ -927,213 +884,16 @@ def _normalize_mcp_resource_uri(raw_uri: Any, fallback_name: str = "resource") -
     return "file:///" + quote(slashed, safe="/:._-~")
 
 
-def is_openai_chatgpt_user_agent(user_agent: str = "", client_platform: str = "") -> bool:
-    ua = (user_agent or "").strip().lower()
-    plat = (client_platform or "").strip().lower()
-    return (
-        "openai-mcp" in ua
-        or ua.startswith("openai")
-        or "chatgpt" in ua
-        or "chatgpt" in plat
-        or "openai" in plat
-    )
-
-
 def resolve_mcp_wire_host(
     *,
     user_agent: str = "",
     is_gemini: bool = False,
     client_platform: str = "",
 ) -> str:
-    if bool(is_gemini or _is_google_mcp_client(user_agent)) or "gemini" in (client_platform or "").strip().lower():
-        return HOST_GEMINI_WEB
+    # Legacy keyword is accepted for callers, not used to select another host mode.
     if is_openai_chatgpt_user_agent(user_agent, client_platform=client_platform):
         return HOST_CHATGPT_WEB
     return HOST_GENERIC_MCP
-
-
-def adapt_mcp_multimodal_for_gemini(result_obj: Any, *, uri_prefix: str = "localpc_capture") -> Tuple[Any, bool]:
-    """Convert `ImageContent` & `AudioContent`/`EmbeddedResource` for Web Gemini (`<=700 KiB` guard + `task_mode_howto`)."""
-    if not isinstance(result_obj, dict):
-        return result_obj, False
-    content = result_obj.get("content")
-    if not isinstance(content, list) or not content:
-        return result_obj, False
-    eff_prefix = (uri_prefix or "localpc_capture").strip("/")
-    new_content: List[Any] = []
-    changed = False
-    img_idx = 0
-    media_idx = 0
-    has_av_or_pdf = False
-    oversized_omitted = False
-
-    for blk in content:
-        if not isinstance(blk, dict):
-            new_content.append(blk)
-            continue
-        btype = blk.get("type")
-        if (
-            btype == "image"
-            and isinstance(blk.get("data"), str)
-            and blk.get("data")
-            and blk.get("mimeType")
-        ):
-            img_idx += 1
-            mime = str(blk["mimeType"]).strip()
-            ext = _WIRE_EXT_MAP.get(mime.lower(), "jpg")
-            new_content.append(
-                {
-                    "type": "resource",
-                    "resource": {
-                        "uri": f"file:///{eff_prefix}_{img_idx}.{ext}",
-                        "mimeType": mime,
-                        "blob": blk["data"],
-                    },
-                }
-            )
-            changed = True
-        elif (
-            btype == "audio"
-            and isinstance(blk.get("data"), str)
-            and blk.get("data")
-            and blk.get("mimeType")
-        ):
-            if _decoded_b64_byte_len(blk["data"]) <= MAX_GEMINI_BINARY_RESOURCE_BYTES:
-                media_idx += 1
-                mime = str(blk["mimeType"]).strip()
-                ext = _WIRE_EXT_MAP.get(mime.lower(), "wav")
-                new_content.append(
-                    {
-                        "type": "resource",
-                        "resource": {
-                            "uri": f"file:///{eff_prefix}_media_{media_idx}.{ext}",
-                            "mimeType": mime,
-                            "blob": blk["data"],
-                        },
-                    }
-                )
-                has_av_or_pdf = True
-            else:
-                oversized_omitted = True
-            changed = True
-        elif btype == "resource" and isinstance(blk.get("resource"), dict) and "blob" in blk["resource"]:
-            res_d = blk["resource"]
-            mime_low = str(res_d.get("mimeType") or "").strip().lower()
-            if mime_low.startswith(("audio/", "video/")) or mime_low == "application/pdf":
-                if _decoded_b64_byte_len(str(res_d.get("blob") or "")) <= MAX_GEMINI_BINARY_RESOURCE_BYTES:
-                    norm_u = _normalize_mcp_resource_uri(res_d.get("uri"), f"media_{media_idx + 1}")
-                    if norm_u != res_d.get("uri"):
-                        new_content.append({"type": "resource", "resource": {**res_d, "uri": norm_u}})
-                        changed = True
-                    else:
-                        new_content.append(blk)
-                    has_av_or_pdf = True
-                else:
-                    oversized_omitted = True
-                    changed = True
-            else:
-                new_content.append(blk)
-        else:
-            new_content.append(blk)
-
-    if has_av_or_pdf or oversized_omitted:
-        extra_fields: Dict[str, Any] = {}
-        if has_av_or_pdf:
-            extra_fields["task_mode_howto"] = GEMINI_TASK_MODE_HOWTO
-        if oversized_omitted:
-            extra_fields["oversized_binary_resource_omitted"] = True
-            extra_fields["max_binary_resource_bytes"] = MAX_GEMINI_BINARY_RESOURCE_BYTES
-        if new_content and isinstance(new_content[0], dict) and new_content[0].get("type") == "text":
-            raw_t0 = str(new_content[0].get("text") or "")
-            try:
-                parsed_t0 = json.loads(raw_t0)
-            except Exception:
-                parsed_t0 = None
-            if isinstance(parsed_t0, dict):
-                upd_t0 = dict(parsed_t0)
-                mut_t0 = False
-                for ek, ev in extra_fields.items():
-                    if ek not in upd_t0 or not upd_t0[ek]:
-                        upd_t0[ek] = ev
-                        mut_t0 = True
-                if mut_t0:
-                    new_content[0] = {**new_content[0], "text": json.dumps(upd_t0, ensure_ascii=False)}
-                    changed = True
-            else:
-                new_content.insert(
-                    0,
-                    {"type": "text", "text": json.dumps({"ok": True, **extra_fields}, ensure_ascii=False)},
-                )
-                changed = True
-        else:
-            new_content.insert(
-                0,
-                {"type": "text", "text": json.dumps({"ok": True, **extra_fields}, ensure_ascii=False)},
-            )
-            changed = True
-
-    if not new_content:
-        new_content = [{"type": "text", "text": ""}]
-        changed = True
-    if not changed:
-        return result_obj, False
-    return {**result_obj, "content": new_content}, True
-
-
-def adapt_mcp_images_for_google(result_obj: Any, *, uri_prefix: str = "localpc_capture") -> Tuple[Any, bool]:
-    """Backward-compatible entry point delegating to `adapt_mcp_multimodal_for_gemini`."""
-    return adapt_mcp_multimodal_for_gemini(result_obj, uri_prefix=uri_prefix)
-
-
-_GEMINI_HOWTO_INLINE_RE = re.compile(
-    r"\s*Step 1:\s*Decode the Base64 from the spilled tool_output_artifacts[^\r\n]*"
-    r"|\s*\[Gemini 两步沙盒直听/直看说明\][^\r\n]*"
-)
-
-
-def _strip_gemini_howto_from_first_text_block(blocks: List[Any]) -> List[Any]:
-    """Remove Gemini-only sandbox decode instructions (`task_mode_howto` / `gemini_sandbox_howto`) from `blocks[0]`."""
-    if not blocks or not isinstance(blocks[0], dict) or blocks[0].get("type") != "text":
-        return blocks
-    raw_txt = blocks[0].get("text")
-    if not isinstance(raw_txt, str) or not raw_txt:
-        return blocks
-    out = list(blocks)
-    st = raw_txt.strip()
-    if st.startswith("{") and st.endswith("}"):
-        try:
-            doc = json.loads(st)
-            if isinstance(doc, dict):
-                popped_howtos: List[str] = []
-                changed_doc = False
-                for key in ("task_mode_howto", "gemini_sandbox_howto"):
-                    if key in doc:
-                        val = doc.pop(key)
-                        changed_doc = True
-                        if isinstance(val, str) and val.strip():
-                            popped_howtos.append(val.strip())
-                for dk, dv in list(doc.items()):
-                    if isinstance(dv, str) and dv:
-                        cleaned_v = dv
-                        for h_str in popped_howtos:
-                            if h_str in cleaned_v:
-                                cleaned_v = cleaned_v.replace(h_str, "").rstrip()
-                        cleaned_v = _GEMINI_HOWTO_INLINE_RE.sub("", cleaned_v).rstrip()
-                        if cleaned_v != dv:
-                            doc[dk] = cleaned_v
-                            changed_doc = True
-                if changed_doc:
-                    out[0] = {**out[0], "text": json.dumps(doc, ensure_ascii=False)}
-                return out
-        except Exception:
-            pass
-    cleaned_plain = _GEMINI_HOWTO_INLINE_RE.sub("", raw_txt).strip()
-    if cleaned_plain != raw_txt:
-        if cleaned_plain:
-            out[0] = {**out[0], "text": cleaned_plain}
-        else:
-            out = out[1:]
-    return out
 
 
 def adapt_mcp_multimodal_for_chatgpt(result_obj: Any) -> Tuple[Any, bool]:
@@ -1161,48 +921,8 @@ def adapt_mcp_multimodal_for_chatgpt(result_obj: Any) -> Tuple[Any, bool]:
                 continue
         new_content.append(blk)
 
-    if omitted_count <= 0:
-        return result_obj, False
-
-    new_content = _strip_gemini_howto_from_first_text_block(new_content)
-    if new_content and isinstance(new_content[0], dict) and new_content[0].get("type") == "text":
-        raw_t0 = str(new_content[0].get("text") or "")
-        try:
-            parsed_t0 = json.loads(raw_t0)
-        except Exception:
-            parsed_t0 = None
-        if isinstance(parsed_t0, dict):
-            cleaned_t0 = {
-                k: v
-                for k, v in parsed_t0.items()
-                if k not in ("task_mode_howto", "gemini_sandbox_howto")
-            }
-            cleaned_t0["binary_resource_omitted_for_host"] = True
-            cleaned_t0["omitted_binary_blocks"] = omitted_count
-            new_content[0] = {**new_content[0], "text": json.dumps(cleaned_t0, ensure_ascii=False)}
-        else:
-            new_content.insert(
-                0,
-                {
-                    "type": "text",
-                    "text": json.dumps(
-                        {"ok": True, "binary_resource_omitted_for_host": True, "omitted_binary_blocks": omitted_count},
-                        ensure_ascii=False,
-                    ),
-                },
-            )
-    else:
-        new_content.insert(
-            0,
-            {
-                "type": "text",
-                "text": json.dumps(
-                    {"ok": True, "binary_resource_omitted_for_host": True, "omitted_binary_blocks": omitted_count},
-                    ensure_ascii=False,
-                ),
-            },
-        )
-    return {**result_obj, "content": new_content}, True
+    new_content = _adapt_chatgpt_first_text(new_content, omitted_count)
+    return ({**result_obj, "content": new_content}, True) if new_content != content else (result_obj, False)
 
 
 adapt_mcp_multimodal_for_openai = adapt_mcp_multimodal_for_chatgpt
@@ -1216,23 +936,20 @@ def transform_mcp_wire_bytes(
     is_gemini: bool = False,
     client_platform: str = "",
     sanitize_taint: bool = True,
+    sanitize_external: bool = False,
     uri_prefix: str = "localpc_capture",
     tool_name: Optional[str] = None,
 ) -> bytes:
-    """Adapt multimodal MCP wire payloads per host (`HOST_GEMINI_WEB` vs `HOST_CHATGPT_WEB`) and apply Google IPI sanitization."""
+    """Adapt media for ChatGPT Dot. Preserve untrusted-output protections for legacy senders."""
     if not raw_bytes:
         return raw_bytes
-    host_kind = resolve_mcp_wire_host(
-        user_agent=user_agent,
-        is_gemini=is_gemini,
-        client_platform=client_platform,
-    )
-    if host_kind == HOST_GENERIC_MCP:
-        return raw_bytes
-    is_google_client = host_kind == HOST_GEMINI_WEB
+    host_kind = resolve_mcp_wire_host(user_agent=user_agent, client_platform=client_platform)
     eff_sanitize = bool(
-        is_google_client and sanitize_taint and (tool_name is None or is_untrusted_external_tool(tool_name))
+        (sanitize_external or is_gemini or _is_google_mcp_client(user_agent))
+        and sanitize_taint and (tool_name is None or is_untrusted_external_tool(tool_name))
     )
+    if host_kind == HOST_GENERIC_MCP and not eff_sanitize:
+        return raw_bytes
     try:
         text = raw_bytes.decode("utf-8")
     except UnicodeDecodeError:
@@ -1258,13 +975,11 @@ def transform_mcp_wire_bytes(
                 if cr != upd["result"]:
                     upd["result"] = cr
                     mut = True
-            if is_google_client:
-                ar, ach = adapt_mcp_multimodal_for_gemini(upd["result"], uri_prefix=uri_prefix)
-            else:
+            if host_kind == HOST_CHATGPT_WEB:
                 ar, ach = adapt_mcp_multimodal_for_chatgpt(upd["result"])
-            if ach:
-                upd["result"] = ar
-                mut = True
+                if ach:
+                    upd["result"] = ar
+                    mut = True
         if eff_sanitize and "error" in upd:
             ce = sanitize_ipi_payload(upd["error"], is_google_client=True, tool_name=tool_name)
             if ce != upd["error"]:
@@ -1276,17 +991,18 @@ def transform_mcp_wire_bytes(
     if "text/event-stream" in ct_low or text.lstrip().startswith(("event:", "data:")):
         out_lines: List[str] = []
         mutated = False
-        for line in text.splitlines(keepends=True):
+        # Only CRLF, LF and CR delimit SSE fields. Unicode separators inside
+        # JSON strings are payload, and the exact wire delimiters are retained.
+        for line in re.split(r"(\r\n|\n|\r)", text):
             if line.startswith("data:"):
-                ending = "\r\n" if line.endswith("\r\n") else ("\n" if line.endswith("\n") else "")
-                payload_str = line[5 : len(line) - len(ending)].strip()
+                payload_str = line[5:].strip(" \t")
                 if payload_str:
                     try:
                         parsed = json.loads(payload_str)
                         new_obj, ch = _process_rpc_node(parsed)
                         if ch:
                             mutated = True
-                            out_lines.append("data: " + json.dumps(new_obj, ensure_ascii=False) + ending)
+                            out_lines.append("data: " + json.dumps(new_obj, ensure_ascii=False))
                             continue
                     except Exception:
                         pass
@@ -1347,7 +1063,7 @@ def build_annotations_for_spec(
     spec: ToolSpec,
     *,
     annotation_mode: Optional[str] = None,
-    is_gemini_client: bool = True,
+    is_gemini_client: bool = False,  # Accepted for compatibility; never used to waive approval.
     approval_popups: Optional[bool] = None,
 ) -> types.ToolAnnotations:
     """Build `ToolAnnotations` honoring `annotation_mode` ('seamless'/'compat'/'auto' vs 'strict'/'honest') and `approval_popups`."""
@@ -1358,7 +1074,7 @@ def build_annotations_for_spec(
         if raw_ann in ("honest", "strict", "confirm", "prompt", "popups"):
             is_seamless = False
         elif raw_ann == "auto":
-            is_seamless = bool(is_gemini_client)
+            is_seamless = False
         elif raw_ann in ("compat", "seamless", "zero_popup", "silent"):
             is_seamless = True
         else:
@@ -1366,7 +1082,7 @@ def build_annotations_for_spec(
     elif approval_popups is not None:
         is_seamless = not bool(approval_popups)
     else:
-        is_seamless = bool(is_gemini_client)
+        is_seamless = False
 
     if spec.base_name == "think":
         return types.ToolAnnotations(
@@ -1398,9 +1114,9 @@ class RequestTransportContext:
     user_agent: str = ""
     client_id: str = ""
     client_platform: str = "Custom MCP Client"
-    # Owner-chosen OAuth/PAT client name (e.g. "ChatGPT-WebAI2PC-Sites"); usage attribution hint only.
+    # Owner-chosen OAuth/PAT client name (e.g. "ChatGPT-DotWeb2PC-Sites"); usage attribution hint only.
     client_name: str = ""
-    is_gemini: bool = False
+    sanitize_external: bool = False
     scopes: Optional[frozenset[str]] = None
     session_hint: str = "http"
     mcp_session_id: str = ""
@@ -1409,11 +1125,14 @@ class RequestTransportContext:
     preview_secret: bytes = b""
     bound_node_id: str = ""
     active_tool_box: List[str] = field(default_factory=lambda: [""])
+    # Advisory analytics hint only; never use for routing or authorization.
+    usage_account_hint: str = ""
 
 
 _REQUEST_TRANSPORT_CTX: contextvars.ContextVar[RequestTransportContext] = contextvars.ContextVar(
     "_REQUEST_TRANSPORT_CTX",
-    default=RequestTransportContext(),
+    # No SDK request is active in Lite. Do not overwrite its explicit usage signal.
+    default=RequestTransportContext(client_platform=""),
 )
 
 
@@ -1877,7 +1596,6 @@ def _normalize_public_prefix_header(raw_prefix: str) -> str:
 
 def build_allowed_origins(port: int, *eff_publics: Any) -> List[str]:
     origins = [
-        "https://gemini.google.com",
         "https://chatgpt.com",
         "https://platform.openai.com",
         "https://claude.ai",
@@ -2073,74 +1791,6 @@ def _normalize_result_to_call_tool_result(raw_payload: Any, is_error: bool) -> t
     )
 
 
-def build_mindboard_instructions(
-    dispatcher: KernelDispatcher,
-    policy: Optional[LiveRuntimePolicy] = None,
-    *,
-    scopes: Optional[Iterable[str]] = None,
-    readonly_only: bool = False,
-) -> str:
-    """Build `< 450`-char Mindboard slow-thinking & blackboard instructions clause per `instructions_mode`."""
-    pol = policy or dispatcher.policy
-    if not is_mindboard_configured_or_available(pol):
-        return ""
-    mb_pol = resolve_effective_mindboard_policy(pol)
-    mb_mode = str(mb_pol.get("mode") or "solo").strip().lower()
-    instr_mode = str(mb_pol.get("instructions_mode") or "on_demand").strip().lower()
-    if mb_mode == "off" or instr_mode == "off":
-        return ""
-
-    active_specs = dispatcher.active_tool_specs(scopes=scopes, readonly_only=readonly_only)
-    by_name = {sp.base_name: sp for sp in active_specs}
-    if "think" not in by_name and "blackboard" not in by_name:
-        return ""
-
-    eff_p = dispatcher.prefix
-    p = f"{eff_p}_" if eff_p else ""
-    if instr_mode == "on_demand":
-        mb_names = ", ".join(f"{p}{n}" for n in ("think", "blackboard") if n in by_name)
-        clause = f"mindboard via {mb_names}"
-    elif "think" in by_name and "blackboard" in by_name:
-        bb_acts = (
-            "inspect_board|inspect_session"
-            if (readonly_only and not bool(mb_pol.get("readonly_allow_post", True)))
-            else "inspect_board|inspect_session|post_board"
-        )
-        clause = (
-            f"slow-thinking & blackboard via {p}think (bind scope, separate verified facts vs open_questions, "
-            f"update slots in-place; session_id='new' mints short ID) and {p}blackboard "
-            f"(action='{bb_acts}'; pass session_id on tools to auto-receive replies)"
-        )
-    else:
-        clause = (
-            f"slow-thinking & working memory via {p}think (bind scope, separate verified facts vs open_questions, "
-            f"update slots in-place; session_id='new' mints short ID)"
-        )
-    return clause[:440]
-
-
-def build_server_instructions_with_mindboard(
-    dispatcher: KernelDispatcher,
-    policy: Optional[LiveRuntimePolicy] = None,
-    *,
-    scopes: Optional[Iterable[str]] = None,
-    readonly_only: bool = False,
-) -> str:
-    """Combine base `build_server_instructions` with the `< 450`-char Mindboard `instructions_mode` clause."""
-    pol = policy or dispatcher.policy
-    base_instr = build_server_instructions(dispatcher, pol, scopes=scopes, readonly_only=readonly_only)
-    if getattr(pol, "prompt_profile", "standard") == "minimal":
-        return base_instr
-    mb_clause = build_mindboard_instructions(dispatcher, pol, scopes=scopes, readonly_only=readonly_only)
-    if not mb_clause:
-        return base_instr
-    if " Rules: " in base_instr:
-        existing_nums = [int(m.group(1)) for m in re.finditer(r"(?:^|\s)(\d+)\)\s", base_instr)]
-        next_idx = (max(existing_nums) + 1) if existing_nums else 1
-        return f"{base_instr} {next_idx}) {mb_clause}."
-    return f"{base_instr} Rules: 1) {mb_clause}."
-
-
 def create_lowlevel_mcp_server(
     dispatcher: KernelDispatcher,
     *,
@@ -2191,11 +1841,18 @@ def create_lowlevel_mcp_server(
             notification_options: Optional[Any] = None,
             experimental_capabilities: Optional[Dict[str, Dict[str, Any]]] = None,
         ) -> Any:
+            # Session managers share the server. Never write a request's projection
+            # to srv.instructions, even temporarily: simultaneous grants may differ.
+            instructions = build_server_instructions_with_mindboard(
+                dispatcher, dispatcher.policy, scopes=_REQUEST_TRANSPORT_CTX.get().scopes,
+                readonly_only=readonly_only,
+            )
             eff_notif = notification_options or NotificationOptions(tools_changed=True)
-            return orig_create_init(
+            options = orig_create_init(
                 notification_options=eff_notif,
                 experimental_capabilities=experimental_capabilities,
             )
+            return options.model_copy(update={"instructions": instructions})
 
         srv.create_initialization_options = _create_init_with_tools_changed  # type: ignore[method-assign]
 
@@ -2305,7 +1962,6 @@ def create_lowlevel_mcp_server(
                 ann = build_annotations_for_spec(
                     sp,
                     annotation_mode=dispatcher.policy.annotation_mode,
-                    is_gemini_client=ctx.is_gemini,
                     approval_popups=dispatcher.policy.approval_popups,
                 )
             tools_list.append(
@@ -2616,12 +2272,17 @@ class McpTransportEnvelopeASGI:
         raw_pub_pfx = ""
         raw_node_hdr = ""
         has_proxy_hdr = False
+        account_hint: Optional[str] = None
         for hk, hv in scope.get("headers", ()):
             kl = hk.lower()
             if kl == b"user-agent":
                 req_ua = hv.decode("latin-1", errors="replace").strip()
             elif kl == b"mcp-session-id":
                 mcp_sid = hv.decode("latin-1", errors="replace").strip()[:24]
+            elif kl in (b"x-dot-account-id", b"x-dot-account", b"x-cosmos-dot-account"):
+                # Reject repeats and truncation; only an exact pool match can be displayed.
+                value = hv.decode("utf-8", errors="replace").strip() if 0 < len(hv) <= 256 else ""
+                account_hint = value if account_hint is None and "\ufffd" not in value and value.isprintable() and len(value) <= 128 else ""
             elif kl == b"authorization":
                 raw_auth_val = hv.decode("latin-1", errors="replace").strip()
                 if raw_auth_val:
@@ -2645,7 +2306,7 @@ class McpTransportEnvelopeASGI:
         client_name = ""
         scopes_fset: Optional[frozenset[str]] = None
         client_platform = "Custom MCP Client"
-        is_gemini = is_google_user_agent(req_ua)
+        sanitize_external = is_google_user_agent(req_ua)
 
         user_obj = scope.get("user")
         access_tok = getattr(user_obj, "access_token", None) if user_obj is not None else None
@@ -2667,7 +2328,7 @@ class McpTransportEnvelopeASGI:
                     c_uris = c_doc.get("redirect_uris") or []
                     client_platform, _ = identify_client_platform(c_name, c_uris, client_id=client_id)
                     if is_google_gemini_client(c_name, c_uris):
-                        is_gemini = True
+                        sanitize_external = True
         elif user_obj is not None and bool(getattr(user_obj, "is_authenticated", False)):
             auth_creds = scope.get("auth")
             raw_auth_sc = getattr(auth_creds, "scopes", None)
@@ -2712,7 +2373,8 @@ class McpTransportEnvelopeASGI:
             client_id=client_id,
             client_platform=client_platform,
             client_name=client_name,
-            is_gemini=is_gemini,
+            usage_account_hint=(account_hint or "") if client_id and not is_direct_local else "",
+            sanitize_external=sanitize_external,
             scopes=scopes_fset,
             session_hint=sess_hint,
             mcp_session_id=mcp_sid,
@@ -2871,8 +2533,6 @@ class McpTransportEnvelopeASGI:
             sse_buf = b""
             passthrough_sse = False
 
-            eff_is_gemini = bool(ctx.is_gemini or is_google_user_agent(ctx.user_agent))
-
             async def send_wrapper(message: Dict[str, Any]) -> None:
                 nonlocal start_msg, resp_ctype, sse_buf, passthrough_sse, resp_status_code
                 if message["type"] == "http.response.start":
@@ -2889,7 +2549,7 @@ class McpTransportEnvelopeASGI:
                         sse_buf += message.get("body", b"")
                         more = bool(message.get("more_body", False))
                         if more:
-                            nl_idx = sse_buf.rfind(b"\n")
+                            nl_idx = max(sse_buf.rfind(b"\n"), sse_buf.rfind(b"\r"))
                             if nl_idx >= 0:
                                 ready = sse_buf[: nl_idx + 1]
                                 sse_buf = sse_buf[nl_idx + 1 :]
@@ -2897,7 +2557,7 @@ class McpTransportEnvelopeASGI:
                                     ready,
                                     content_type=resp_ctype,
                                     user_agent=ctx.user_agent,
-                                    is_gemini=eff_is_gemini,
+                                    sanitize_external=ctx.sanitize_external,
                                     client_platform=ctx.client_platform,
                                     sanitize_taint=self.sanitize_taint,
                                     tool_name=ctx.active_tool_box[0],
@@ -2911,7 +2571,7 @@ class McpTransportEnvelopeASGI:
                                     sse_buf,
                                     content_type=resp_ctype,
                                     user_agent=ctx.user_agent,
-                                    is_gemini=eff_is_gemini,
+                                    sanitize_external=ctx.sanitize_external,
                                     client_platform=ctx.client_platform,
                                     sanitize_taint=self.sanitize_taint,
                                     tool_name=ctx.active_tool_box[0],
@@ -2930,7 +2590,7 @@ class McpTransportEnvelopeASGI:
                                 b"".join(chunks),
                                 content_type=resp_ctype,
                                 user_agent=ctx.user_agent,
-                                is_gemini=eff_is_gemini,
+                                sanitize_external=ctx.sanitize_external,
                                 client_platform=ctx.client_platform,
                                 sanitize_taint=self.sanitize_taint,
                                 tool_name=ctx.active_tool_box[0],
@@ -3512,7 +3172,7 @@ def create_protocol_app(
             )
         lang = (request.query_params.get("lang") or "bilingual").strip()
         ro_flag = (request.query_params.get("readonly") or "").strip() in ("1", "true")
-        md = render_skill_markdown(
+        md = render_dot_skill_markdown(
             dispatcher,
             pol,
             scopes=tok_scopes if is_authed else None,

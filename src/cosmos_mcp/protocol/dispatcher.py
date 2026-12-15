@@ -42,7 +42,7 @@ from cosmos_mcp.core.contracts import (
 from cosmos_mcp.core.fs_tx import check_office_or_os_file_lock
 from cosmos_mcp.core.guard import expand_env_and_tilde, redact_sensitive_output, strip_file_uri
 from cosmos_mcp.core.path_heal import heal_and_resolve_path, is_link_or_junction
-from cosmos_mcp.core.usage_tracker import record_mcp_call
+from cosmos_mcp.core.usage_tracker import read_usage_pool, record_mcp_call, should_read_usage_pool
 from cosmos_mcp.protocol.ergonomics import (
     apply_dynamic_session_id_schema,
     apply_fallback_session_cwd_anchor,
@@ -59,6 +59,9 @@ from cosmos_mcp.protocol.ergonomics import (
 
 _USAGE_TRACKER_POOL: Optional[ThreadPoolExecutor] = None
 _USAGE_TRACKER_POOL_LOCK = threading.Lock()
+# Snapshot independently of slow SQLite/CC writes. Neither the tool nor the
+# asyncio event loop waits for metadata I/O, even on a cold cache.
+_USAGE_POOL_READER = ThreadPoolExecutor(max_workers=1, thread_name_prefix="cosmos-usage-meta")
 
 
 def _submit_usage_record(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> None:
@@ -1885,6 +1888,34 @@ class KernelDispatcher:
         """Dispatch a tool call and return `(payload_or_blocks, is_error)`."""
         t0_usage = time.monotonic()
         usage_meta: Dict[str, Any] = {}
+        req_client_platform = str(client_platform or "")
+        req_client_name = ""
+        req_user_agent = ""
+        req_mcp_sid = ""
+        req_client_id = req_account_hint = ""
+        try:
+            from cosmos_mcp.protocol.transport import _REQUEST_TRANSPORT_CTX
+
+            _tctx = _REQUEST_TRANSPORT_CTX.get()
+            if _tctx is not None:
+                req_client_platform = str(getattr(_tctx, "client_platform", "") or req_client_platform)
+                req_client_name = str(getattr(_tctx, "client_name", "") or "")
+                req_client_id = str(getattr(_tctx, "client_id", "") or "")
+                req_account_hint = str(getattr(_tctx, "usage_account_hint", "") or "")
+                req_user_agent = str(getattr(_tctx, "user_agent", "") or "")
+                req_mcp_sid = str(getattr(_tctx, "mcp_session_id", "") or "").strip()
+        except Exception:
+            pass
+        pool_snapshot = None
+        try:
+            root = getattr(self.policy, "state_root", None)
+            raw = arguments if isinstance(arguments, dict) else {}
+            if root is not None and should_read_usage_pool(
+                req_client_platform, req_user_agent, req_client_name, raw.get("caller"), raw.get("session_id"),
+            ):
+                pool_snapshot = _USAGE_POOL_READER.submit(read_usage_pool, root)
+        except Exception:
+            pass
         result, is_error = await self._call_tool_raw_impl(
             name,
             arguments,
@@ -1900,21 +1931,6 @@ class KernelDispatcher:
             recorded_ts = time.time()
             st_root = usage_meta.get("st_root") or getattr(self.policy, "state_root", None)
             if st_root is not None:
-                req_client_platform = str(client_platform or "")
-                req_client_name = ""
-                req_user_agent = ""
-                req_mcp_sid = ""
-                try:
-                    from cosmos_mcp.protocol.transport import _REQUEST_TRANSPORT_CTX
-
-                    _tctx = _REQUEST_TRANSPORT_CTX.get()
-                    if _tctx is not None:
-                        req_client_platform = str(getattr(_tctx, "client_platform", "") or req_client_platform)
-                        req_client_name = str(getattr(_tctx, "client_name", "") or "")
-                        req_user_agent = str(getattr(_tctx, "user_agent", "") or "")
-                        req_mcp_sid = str(getattr(_tctx, "mcp_session_id", "") or "").strip()
-                except Exception:
-                    pass
                 explicit_sid = str(usage_meta.get("explicit_session_id") or "").strip()
                 caller_val = str(usage_meta.get("caller") or "").strip()
                 usage_session_hint = str(explicit_sid or caller_val or "").strip()
@@ -1935,6 +1951,9 @@ class KernelDispatcher:
                     user_agent=req_user_agent,
                     recorded_ts=recorded_ts,
                     client_name=req_client_name,
+                    client_id=req_client_id,
+                    account_hint=req_account_hint,
+                    pool_snapshot=pool_snapshot,
                 )
         except Exception:
             pass

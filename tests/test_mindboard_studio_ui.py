@@ -361,17 +361,18 @@ def test_mindboard_i18n_and_docs_static_hygiene() -> None:
         "src/cosmos_mcp/studio/static/studio.js",
         "src/cosmos_mcp/studio/static/brand-packs.js",
         "README.md",
+        "README_CN.md",
         "README_EN.md",
     ]
     for rel in touched_rels:
         raw = (REPO_ROOT / rel).read_text(encoding="utf-8")
         assert "\u200c" not in raw, f"Forbidden ZWNJ character found in {rel}"
 
-    readme_zh = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-    readme_en = (REPO_ROOT / "README_EN.md").read_text(encoding="utf-8")
-    assert "think + blackboard" in readme_zh and "多会话协同" in readme_zh
-    assert "think + blackboard" in readme_en and "Multi-Session Collaboration" in readme_en
-    assert "\n---\n" not in readme_zh and "\n---\n" not in readme_en
+    for name, label in (("README_CN.md", "多会话协同"), ("README.md", "Multi-Session Collaboration"),
+                        ("README_EN.md", "Multi-Session Collaboration")):
+        readme = (REPO_ROOT / name).read_text(encoding="utf-8")
+        assert "think + blackboard" in readme and label in readme, name
+        assert "\n---\n" not in readme
 
     brand_js = (REPO_ROOT / "src/cosmos_mcp/studio/static/brand-packs.js").read_text(encoding="utf-8")
     required_zh_phrases = [

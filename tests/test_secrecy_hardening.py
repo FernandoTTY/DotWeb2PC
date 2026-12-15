@@ -883,7 +883,7 @@ def test_chatgpt_oneclick_capability_path_e2e_accept_origin_stealth_and_revocati
         )
         assert r_rem_oc.status_code == 403
 
-        # 2) Loopback `/api/studio/chatgpt-oneclick` outputs standard OAuth 2.1 URLs without `/c/oc_` passwordless tokens
+        # 2) Loopback `/api/studio/chatgpt-oneclick` outputs OAuth 2.1 handoff without `/c/oc_` or minted `cmcp_` PATs
         r_full1 = lb_client.post(
             "/api/studio/chatgpt-oneclick",
             json={"kind": "mcp", "rotate": False, "csrf": csrf},
@@ -896,23 +896,15 @@ def test_chatgpt_oneclick_capability_path_e2e_accept_origin_stealth_and_revocati
         assert d_full1["oneclick_url"] == f"{public_base}/mcp"
         assert d_full1["mcp_url"] == f"{public_base}/mcp"
         assert d_full1["sites_upstream_url"] == f"{public_base}/mcp"
-        assert str(d_full1.get("token_client_id") or "").startswith("pat_")
+        assert d_full1.get("token_client_id") == ""
+        assert d_full1.get("token_ttl_days") == 0
         assert "/c/" not in d_full1["oneclick_url"] and "oc_" not in d_full1["oneclick_url"]
         assert "/c/" not in d_full1["prompt"] and "oc_" not in d_full1["prompt"]
-        assert "ChatGPT Sites" in d_full1["prompt"]
-        assert "skills/webai2pc/SKILL.md" in d_full1["prompt"]
+        assert "cmcp_" not in d_full1["prompt"]
+        assert "OAuth 2.1" in d_full1["prompt"]
+        assert "@Plugin Creator" in d_full1["prompt"]
 
-        m_full_pat = re.search(r"cmcp_[A-Za-z0-9_-]+", d_full1["prompt"])
-        assert m_full_pat is not None
-        full_pat = m_full_pat.group(0)
-        r_pat_mcp = rem_client.post(
-            "/mcp",
-            json=list_req,
-            headers={**mcp_hdrs, "Authorization": f"Bearer {full_pat}"},
-        )
-        assert r_pat_mcp.status_code == 200, r_pat_mcp.text
-
-        # English prompt support (`lang="en"`) reuses active PAT when rotate=False
+        # English prompt support (`lang="en"`) uses OAuth 2.1 handoff without credentials
         r_full_en = lb_client.post(
             "/api/studio/chatgpt-oneclick",
             json={"kind": "mcp", "rotate": False, "lang": "en", "csrf": csrf},
@@ -921,34 +913,10 @@ def test_chatgpt_oneclick_capability_path_e2e_accept_origin_stealth_and_revocati
         assert r_full_en.status_code == 200, r_full_en.text
         d_full_en = r_full_en.json()
         assert d_full_en["lang"] == "en"
-        assert d_full_en["token_client_id"] == d_full1["token_client_id"]
-        assert full_pat in d_full_en["prompt"]
-        assert "Mandatory Guardrails:" in d_full_en["prompt"]
-        assert "Preferred Sites Outbound Upstream URL:" in d_full_en["prompt"]
-
-        # Revoking the PAT client_id invalidates Bearer access immediately and next oneclick mints a fresh PAT
-        r_rev_pat = lb_client.post(
-            "/api/studio/connection",
-            json={"action": "revoke_client", "client_id": d_full1["token_client_id"], "csrf": csrf},
-            headers={"Origin": f"http://127.0.0.1:{port}"},
-        )
-        assert r_rev_pat.status_code == 200, r_rev_pat.text
-        assert (
-            rem_client.post(
-                "/mcp",
-                json=list_req,
-                headers={**mcp_hdrs, "Authorization": f"Bearer {full_pat}"},
-            ).status_code
-            == 401
-        )
-        r_full2 = lb_client.post(
-            "/api/studio/chatgpt-oneclick",
-            json={"kind": "mcp", "rotate": False, "csrf": csrf},
-            headers={"Origin": f"http://127.0.0.1:{port}"},
-        )
-        assert r_full2.status_code == 200
-        d_full2 = r_full2.json()
-        assert d_full2["token_client_id"] != d_full1["token_client_id"]
+        assert d_full_en.get("token_client_id") == ""
+        assert "cmcp_" not in d_full_en["prompt"]
+        assert "OAuth 2.1" in d_full_en["prompt"]
+        assert "@Plugin Creator" in d_full_en["prompt"]
 
         r_ro = lb_client.post(
             "/api/studio/chatgpt-oneclick",
@@ -959,26 +927,10 @@ def test_chatgpt_oneclick_capability_path_e2e_accept_origin_stealth_and_revocati
         d_ro = r_ro.json()
         assert d_ro["readonly"] is True
         assert d_ro["oneclick_url"] == f"{public_base}/mcp/readonly"
-        assert "/c/" not in d_ro["oneclick_url"] and "oc_" not in d_ro["oneclick_url" ]
-        m_ro_pat = re.search(r"cmcp_[A-Za-z0-9_-]+", d_ro["prompt"])
-        assert m_ro_pat is not None
-        ro_pat = m_ro_pat.group(0)
-        assert (
-            rem_client.post(
-                "/mcp/readonly",
-                json=list_req,
-                headers={**mcp_hdrs, "Authorization": f"Bearer {ro_pat}"},
-            ).status_code
-            == 200
-        )
-        assert (
-            rem_client.post(
-                "/mcp",
-                json=list_req,
-                headers={**mcp_hdrs, "Authorization": f"Bearer {ro_pat}"},
-            ).status_code
-            == 403
-        )
+        assert "/c/" not in d_ro["oneclick_url"] and "oc_" not in d_ro["oneclick_url"]
+        assert "cmcp_" not in d_ro["prompt"]
+        assert "OAuth 2.1" in d_ro["prompt"]
+        assert "只读" in d_ro["prompt"]
 
         # 3) Legacy `/c/<tok>/...` capability paths are permanently removed and MUST return 404
         fake_tok = "oc_forged_invalid_token_123456789012345"
@@ -993,7 +945,7 @@ def test_chatgpt_oneclick_capability_path_e2e_accept_origin_stealth_and_revocati
         assert rem_client.get(f"/c/{fake_tok}/api/studio/state").status_code == 404
         assert rem_client.get(f"/c/{fake_tok}/oauth/authorize").status_code == 404
 
-        # 4) Rotating endpoint secret enables `/u/<ep_sec>` Stealth 404 on bare `/mcp` and updates oneclick OAuth URL
+        # 4) Rotating endpoint secret enables `/u/<ep_sec>` Stealth 404 on bare `/mcp` and keeps private URL out of oneclick output
         r_rot = lb_client.post(
             "/api/studio/connection",
             json={"action": "rotate_endpoint_secret", "revoke_sessions": False, "csrf": csrf},
@@ -1004,7 +956,7 @@ def test_chatgpt_oneclick_capability_path_e2e_accept_origin_stealth_and_revocati
         assert len(ep_sec) >= 16
         assert rem_client.post("/mcp", json=list_req, headers=mcp_hdrs).status_code == 404
 
-        # Sync daemon observation URL with the active `/u/<ep_sec>` secret and verify updated oneclick URL
+        # Sync daemon observation URL with the active `/u/<ep_sec>` secret and verify oneclick omits private URL
         d_status_p = st_root / "state" / "daemon_status.json"
         d_doc = json.loads(d_status_p.read_text(encoding="utf-8"))
         d_doc["public_url"] = f"{public_base}/u/{ep_sec}"
@@ -1019,7 +971,12 @@ def test_chatgpt_oneclick_capability_path_e2e_accept_origin_stealth_and_revocati
         )
         assert r_new.status_code == 200, r_new.text
         d_new = r_new.json()
-        assert d_new["oneclick_url"] == f"{public_base}/u/{ep_sec}/mcp"
+        assert d_new["oneclick_url"] == ""
+        assert d_new["mcp_url"] == ""
+        assert ep_sec not in d_new["prompt"]
+        assert "/u/" not in d_new["prompt"]
+        assert "私密" in d_new["prompt"]
+        assert "OAuth 2.1" in d_new["prompt"]
         assert rem_client.post(f"/u/{ep_sec}/mcp", json=list_req, headers=mcp_hdrs).status_code == 401
 
 

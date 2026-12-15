@@ -20,6 +20,7 @@ import hashlib
 import hmac
 import html
 import inspect
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -177,8 +178,8 @@ from cosmos_mcp.protocol.ergonomics import (
     compat_mint_and_register_session,
     compat_update_session_lock_policy,
     is_dirty_session_placeholder,
+    render_dot_skill_markdown,
 )
-from cosmos_mcp.protocol.skill_renderer import render_skill_markdown
 
 CLOUDFLARE_TOKEN_TEMPLATE_URL: str = str(
     getattr(
@@ -2334,7 +2335,7 @@ def _format_mindboard_policy_toast(
         prev_forced = str(prev_mb.get("session_id_policy") or "auto").strip().lower() in forced_vals
         next_forced = str(saved_mb.get("session_id_policy") or "auto").strip().lower() in forced_vals
         if prev_forced != next_forced:
-            return "已更新会话 ID 策略；若连接器已绑定，建议在 Gemini / ChatGPT 连接器页点一次刷新/同步工具使必填参数立即生效"
+            return "已更新会话 ID 策略；若连接器已绑定，建议在 ChatGPT Dot 连接器页点一次刷新/同步工具使必填参数立即生效"
     if set(patch_doc.keys()) <= {"mode", "session_id_policy", "instructions_mode"} and "mode" in patch_doc:
         m = str(saved_mb.get("mode") or "solo")
         if m == "off":
@@ -2716,7 +2717,6 @@ _SCOPE_LABELS_ZH: Dict[str, str] = {
     "cursor": "Cursor",
     "windsurf": "Windsurf",
     "codex": "Codex",
-    "gemini_cli": "Gemini CLI",
     "antigravity_global": "Antigravity 全局",
     "hermes": "Hermes",
     "hermes_appdata": "Hermes AppData",
@@ -3750,12 +3750,12 @@ class AuthorizeBrowserGuideASGI:
                 html_doc = (
                     '<!doctype html><html lang="zh-CN"><meta charset="utf-8">'
                     '<meta name="viewport" content="width=device-width,initial-scale=1">'
-                    "<title>Cosmos MCP OAuth 授权跳转说明</title>"
+                    "<title>DotWeb2PC OAuth 授权跳转说明</title>"
                     '<body style="background:#f4f6f9;color:#0f172a;font:15px/1.65 system-ui,sans-serif;max-width:580px;margin:8vh auto;padding:20px">'
                     '<div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:24px;box-shadow:0 8px 24px rgba(15,23,42,.05)">'
                     '<h1 style="font-size:19px;margin:0 0 10px">这是自动授权跳转入口（/authorize）</h1>'
-                    '<p style="color:#475569;margin:8px 0">本地址由网页版 Gemini 或网页版 ChatGPT 在绑定连接器时自动携带参数跳转访问，无需在浏览器空参数直接打开。</p>'
-                    '<p style="margin:16px 0 0"><a href="/" style="display:inline-block;background:#2563eb;color:#fff;text-decoration:none;padding:9px 16px;border-radius:8px;font-weight:600">返回 Cosmos Studio 首页</a></p>'
+                    '<p style="color:#475569;margin:8px 0">本地址由ChatGPT Work 工作区 在绑定连接器时自动携带参数跳转访问，无需在浏览器空参数直接打开。</p>'
+                    '<p style="margin:16px 0 0"><a href="/" style="display:inline-block;background:#2563eb;color:#fff;text-decoration:none;padding:9px 16px;border-radius:8px;font-weight:600">返回 DotWeb2PC 首页</a></p>'
                     "</div></body></html>"
                 )
                 resp = HTMLResponse(html_doc, status_code=400, headers={"Cache-Control": "no-store"})
@@ -3781,12 +3781,12 @@ class McpBrowserGuideASGI:
                 html_doc = (
                     '<!doctype html><html lang="zh-CN"><meta charset="utf-8">'
                     '<meta name="viewport" content="width=device-width,initial-scale=1">'
-                    "<title>Cosmos MCP 连接器地址说明（/mcp）</title>"
+                    "<title>DotWeb2PC 连接器地址说明（/mcp）</title>"
                     '<body style="background:#f4f6f9;color:#0f172a;font:15px/1.65 system-ui,sans-serif;max-width:600px;margin:8vh auto;padding:20px">'
                     '<div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:24px;box-shadow:0 8px 24px rgba(15,23,42,.05)">'
-                    '<h1 style="font-size:19px;margin:0 0 10px">这是填写到 AI 平台的连接器接口（/mcp）</h1>'
-                    '<p style="color:#475569;margin:8px 0">请复制当前完整 <code>/mcp</code> 地址，粘贴到网页版 Gemini 或网页版 ChatGPT 的自定义连接器地址栏完成绑定，无需在浏览器直接打开。</p>'
-                    '<p style="margin:16px 0 0"><a href="/" style="display:inline-block;background:#2563eb;color:#fff;text-decoration:none;padding:9px 16px;border-radius:8px;font-weight:600">打开 Cosmos Studio 查看连接口令</a></p>'
+                    '<h1 style="font-size:19px;margin:0 0 10px">这是填写到 ChatGPT Dot的连接器接口（/mcp）</h1>'
+                    '<p style="color:#475569;margin:8px 0">请将控制台生成的配置提示词发送给 ChatGPT Work 工作区，创建 DotWeb2PC 私有插件并测试连接，无需在浏览器直接打开此地址。</p>'
+                    '<p style="margin:16px 0 0"><a href="/" style="display:inline-block;background:#2563eb;color:#fff;text-decoration:none;padding:9px 16px;border-radius:8px;font-weight:600">打开 DotWeb2PC 查看连接设置</a></p>'
                     "</div></body></html>"
                 )
                 resp = HTMLResponse(
@@ -4086,9 +4086,9 @@ def _build_studio_state_payload(
         endpoint_secret_enabled=bool(ep_sec_cur),
     )
 
-    raw_skill_zh = render_skill_markdown(dispatcher, policy, port=port, lang="zh", include_frontmatter=False)
+    raw_skill_zh = render_dot_skill_markdown(dispatcher, policy, port=port, lang="zh", include_frontmatter=False)
     skill_zh = _norm_tier_label_zh(_FRONTMATTER_RE.sub("", raw_skill_zh or "").lstrip())
-    raw_skill_full_zh = render_skill_markdown(dispatcher, policy, port=port, lang="zh", include_frontmatter=True)
+    raw_skill_full_zh = render_dot_skill_markdown(dispatcher, policy, port=port, lang="zh", include_frontmatter=True)
     skill_full_zh = _norm_tier_label_zh((raw_skill_full_zh or "").strip()) + "\n"
 
     saved_pub_base = str(extra_cfg.get("public_base") or "").strip().rstrip("/")
@@ -4170,7 +4170,7 @@ def _build_studio_state_payload(
         "authorized_sessions_count": len(ui_sessions),
         "authorized_sessions": ui_sessions,
         "connection": {
-            "connector_name": "Cosmos",
+            "connector_name": "DotWeb2PC",
             "state_revision": state_revision,
             "pat_count": pat_count,
             "env_locks": env_locks,
@@ -4947,6 +4947,774 @@ def _ensure_provider_pair_code_support(provider: Any) -> None:
     provider.rotate_pair_code = types.MethodType(_rotate_dyn, provider)
 
 
+class _DotHarnessConflictError(RuntimeError):
+    """Raised when a relay save request specifies a harness that differs from the saved harness."""
+
+
+_DOT_STUDIO_FIELDS = {
+    "models": frozenset(),
+    "main": {"model", "effort"},
+    "relay": {"relay_model", "relay_effort", "harness"},
+    "plugin": frozenset(),
+    "update_plugin": {"enabled", "features", "action", "harness"},
+    "prompt": {
+        "has_vps", "vps_host", "has_domain", "domain", "workspace_dir", "mcp_url",
+        "use_pat", "harness", "browser", "gateway_private", "gateway_readonly",
+        "pool_accounts", "relay_model", "relay_effort",
+    },
+}
+
+_DOT_HARNESSES = frozenset(("claude_code", "codex"))
+# Relay model choice in the deploy prompt: "" / "recommended" → per-harness
+# recommendation, "inherit" → follow the main conversation's model, anything
+# else → a user-defined model ID (same grammar as claude_models._MODEL_ID).
+_DOT_RELAY_RECOMMENDED = {"claude_code": "claude-opus-5-5", "codex": "gpt-6.2-sol"}
+_DOT_RELAY_MODEL_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.+:/@\[\]~-]{0,255}")
+_DOT_RELAY_EFFORTS = frozenset(("low", "medium", "high", "xhigh", "max"))
+_DOT_BROWSERS = frozenset(("api", "builtin", "firefox", "chrome", "edge", "safari"))
+_DOT_HOSTNAME_LABEL = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
+_DOT_PROMPT_ERRORS = {
+    "domain_required": "已勾选“我有自己的域名”，请填写域名。",
+    "vps_host_required": "已勾选“我有云服务器”，请填写服务器 IP 或主机名。",
+    "invalid_domain_type": "域名必须是文本字符串。",
+    "invalid_vps_host_type": "服务器地址必须是文本字符串。",
+    "invalid_https_host": "域名或服务器地址格式无效，只填主机名，例如 mcp.example.com 或 203.0.113.10。",
+    "ipv4_mapped_ipv6": "这是 IPv4 映射地址，请直接填写 IPv4 地址。",
+    "invalid_host_path": "域名或服务器地址格式无效，只填主机名，例如 mcp.example.com 或 203.0.113.10。",
+    "invalid_mcp_path": "MCP 地址路径格式无效，仅支持公开的 /mcp 或 /mcp/readonly 路径。",
+    "invalid_gateway_flags": "网络开关、私密或只读标志必须是布尔值。",
+    "invalid_auth_flag": "鉴权方式开关必须是布尔值。",
+    "invalid_prompt_field": "文本字段格式无效或包含敏感内容，请仅填写普通地址或路径。",
+    "unsupported_field": "请求包含不支持的参数字段。",
+    "invalid_harness": "开发环境仅支持 Claude Code（claude_code）或 Codex（codex）。",
+    "invalid_browser": "浏览器仅支持直连 API（api）、内置浏览器（builtin）、Firefox、Chrome、Edge 或 Safari。",
+    "invalid_pool_accounts": "多号池账号数量必须是 0 到 10 之间的整数。",
+    "invalid_relay_model": "传话模型 ID 无效：只填模型 ID（例如 claude-sonnet-5-5），或选择「跟随主对话模型」。",
+    "invalid_relay_effort": "传话思考强度仅支持 low、medium、high、xhigh 或 max。",
+}
+
+
+# The optional /u/<private segment> must stay out of prompts, even when Studio
+# can resolve it locally. Short public node IDs remain supported.
+_DOT_PRIVATE_ENDPOINT = re.compile(r"/u/[a-z0-9]{16,64}(?:/|$)", re.IGNORECASE)
+
+
+def _is_valid_hostname(hostname: str) -> bool:
+    if not hostname or len(hostname) > 253:
+        return False
+    labels = hostname.split(".")
+    if not all(_DOT_HOSTNAME_LABEL.fullmatch(label) for label in labels):
+        return False
+    if labels[-1].isdigit():
+        return False
+    return True
+
+
+def _is_ipv4_mapped_or_compat_ipv6(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if not isinstance(ip_obj, ipaddress.IPv6Address):
+        return False
+    return (
+        ip_obj.ipv4_mapped is not None
+        or getattr(ip_obj, "ipv4_compat", None) is not None
+        or (int(ip_obj) >> 32) == 0
+    )
+
+
+def _parse_dot_host(value: str, *, allow_ip: bool) -> Tuple[str, str, Optional[int], bool]:
+    """Validate a domain or VPS host literal without probing the network."""
+    if not value:
+        return "", "", None, False
+    raw = value
+    if "://" not in raw:
+        if ":" in raw and not raw.startswith("["):
+            try:
+                ipaddress.IPv6Address(raw)
+                raw = f"https://[{raw}]"
+            except ValueError:
+                raw = "https://" + raw
+        else:
+            raw = "https://" + raw
+    try:
+        parsed = urlsplit(raw)
+        port = parsed.port
+    except ValueError:
+        raise ValueError("invalid_https_host") from None
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
+            or not re.fullmatch(r"[A-Za-z0-9.\[\]:-]+", parsed.netloc)
+            or parsed.netloc.endswith(":") or port == 0 or "?" in raw or "#" in raw):
+        raise ValueError("invalid_https_host")
+    if parsed.path.rstrip("/"):
+        raise ValueError("invalid_host_path")
+    hostname = parsed.hostname
+    if hostname.lower() in {"localhost", "127.0.0.1", "::1"}:
+        raise ValueError("invalid_https_host")
+    is_ip = False
+    try:
+        ip_obj = ipaddress.ip_address(hostname)
+        is_ip = True
+        if not allow_ip or ip_obj.is_loopback or ip_obj.is_unspecified:
+            raise ValueError("invalid_https_host")
+        if _is_ipv4_mapped_or_compat_ipv6(ip_obj):
+            raise ValueError("ipv4_mapped_ipv6")
+    except ValueError as exc:
+        if str(exc) in ("invalid_https_host", "ipv4_mapped_ipv6"):
+            raise
+        if "[" in parsed.netloc or "]" in parsed.netloc or not _is_valid_hostname(hostname):
+            raise ValueError("invalid_https_host") from None
+    return parsed.netloc, hostname, port, is_ip
+
+
+def _sslip_host(ip_str: str, port: Optional[int]) -> str:
+    ip_obj = ipaddress.ip_address(ip_str)
+    if isinstance(ip_obj, ipaddress.IPv4Address):
+        label = str(ip_obj).replace(".", "-")
+    else:
+        compressed = ip_obj.compressed
+        if compressed.startswith(":"):
+            compressed = "0" + compressed
+        if compressed.endswith(":"):
+            compressed = compressed + "0"
+        label = compressed.replace(":", "-")
+    host = f"{label}.sslip.io"
+    return f"{host}:{port}" if port is not None else host
+
+
+def _is_relative_workspace(workspace: str) -> bool:
+    if not workspace:
+        return False
+    if workspace.startswith("/") or workspace == "~" or workspace.startswith(("~/", "~\\")):
+        return False
+    if re.match(r"^[A-Za-z]:[\\/]", workspace) or workspace.startswith("\\\\"):
+        return False
+    return True
+
+
+def _resolve_effective_top_mcp_url(snap: Mapping[str, Any]) -> str:
+    """Mirror studio.js resolveEffectiveTopView(state.connection).mcp_url on the server."""
+    conn = snap.get("connection") if isinstance(snap.get("connection"), dict) else {}
+    gws = (
+        conn.get("gateways")
+        if isinstance(conn.get("gateways"), dict)
+        else (snap.get("gateways") if isinstance(snap.get("gateways"), dict) else None)
+    )
+
+    def _safe_https(u: Any) -> str:
+        s = str(u or "").strip()
+        return s if s.startswith("https://") else ""
+
+    if isinstance(gws, dict):
+        enabled_ids: List[str] = []
+        ready_ids: List[str] = []
+        for gid in STUDIO_GATEWAY_IDS:
+            sl = gws.get(gid)
+            if isinstance(sl, dict) and sl.get("enabled"):
+                enabled_ids.append(gid)
+                if sl.get("status") == "ready" and sl.get("public_https_ready") and _safe_https(sl.get("mcp_url")):
+                    ready_ids.append(gid)
+        if not enabled_ids:
+            return ""
+        backend_pin = str(conn.get("user_selected_gateway") or "").strip()
+        eff_pin = backend_pin if backend_pin in enabled_ids else ""
+        sel_gw = str(conn.get("selected_gateway") or snap.get("selected_gateway") or "").strip()
+        disp_cand = str(conn.get("display_gateway_id") or snap.get("display_gateway_id") or "").strip()
+        if eff_pin and eff_pin in enabled_ids:
+            display_id = eff_pin
+        elif disp_cand and disp_cand in ready_ids:
+            display_id = disp_cand
+        elif sel_gw and sel_gw in ready_ids:
+            display_id = sel_gw
+        elif ready_ids:
+            display_id = ready_ids[0]
+        elif disp_cand and disp_cand in enabled_ids:
+            display_id = disp_cand
+        elif sel_gw and sel_gw in enabled_ids:
+            display_id = sel_gw
+        else:
+            display_id = enabled_ids[0]
+        slot = gws.get(display_id) if isinstance(gws.get(display_id), dict) else {}
+        eff_mcp = _safe_https(slot.get("mcp_url"))
+        if slot.get("status") == "ready" and slot.get("public_https_ready") and eff_mcp:
+            return eff_mcp
+        return ""
+
+    raw_mcp = _safe_https(conn.get("mcp_url") or snap.get("mcp_url"))
+    pub_ready = bool(
+        conn.get("public_https_ready") if "public_https_ready" in conn else snap.get("public_https_ready")
+    )
+    return raw_mcp if (pub_ready and raw_mcp) else ""
+
+
+def _dot_https_address(value: str, *, host_only: bool = False, allow_ip: bool = True) -> str:
+    """Validate display-only input. Never probe the address or infer credentials from it."""
+    if not value:
+        return ""
+    if host_only:
+        netloc, _, _, _ = _parse_dot_host(value, allow_ip=allow_ip)
+        return netloc
+    try:
+        parsed = urlsplit(value)
+        port = parsed.port
+    except ValueError:
+        raise ValueError("invalid_https_host") from None
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
+            or not re.fullmatch(r"[A-Za-z0-9.\[\]:-]+", parsed.netloc)
+            or parsed.hostname.lower() in {"localhost", "127.0.0.1", "::1"}
+            or parsed.netloc.endswith(":") or port == 0 or "?" in value or "#" in value):
+        raise ValueError("invalid_https_host")
+    try:
+        ip_obj = ipaddress.ip_address(parsed.hostname)
+        if not allow_ip or ip_obj.is_loopback or ip_obj.is_unspecified:
+            raise ValueError("invalid_https_host")
+        if _is_ipv4_mapped_or_compat_ipv6(ip_obj):
+            raise ValueError("ipv4_mapped_ipv6")
+    except ValueError as exc:
+        if str(exc) in ("invalid_https_host", "ipv4_mapped_ipv6"):
+            raise
+        if "[" in parsed.netloc or "]" in parsed.netloc or not _is_valid_hostname(parsed.hostname):
+            raise ValueError("invalid_https_host") from None
+    path = parsed.path.rstrip("/")
+    if not path:
+        path = "/mcp"
+    if (_DOT_PRIVATE_ENDPOINT.search(path) or not re.fullmatch(r"(?:/[a-zA-Z0-9_.~-]+)*/mcp(?:/readonly)?", path)
+            or {"..", "."}.intersection(path.split("/"))):
+        raise ValueError("invalid_mcp_path")
+    return f"https://{parsed.netloc}{path}"
+
+
+def _build_dot_prompt(
+    payload: Mapping[str, Any], *, tool_prefix: str = "pc", lang: str = "zh",
+    private_entry: bool = False, readonly: Optional[bool] = None, mode: str = "agent_deploy",
+    local_cli: Optional[Mapping[str, str]] = None, studio_port: int = 8096,
+) -> Dict[str, Any]:
+    """Generate copyable setup instructions, without provisioning a gateway or minting a PAT.
+
+    local_cli holds server-side values only (python, pythonpath, state_dir) so the
+    local agent can drive this installation; it never comes from the request body.
+    """
+    if mode not in ("agent_deploy", "work_only"):
+        raise ValueError("invalid_prompt_mode")
+    if payload.keys() - _DOT_STUDIO_FIELDS["prompt"]:
+        raise ValueError("unsupported_field")
+    if any(type(payload.get(k)) is not bool for k in ("has_vps", "has_domain")):
+        raise ValueError("invalid_gateway_flags")
+    for flag_key in ("gateway_private", "gateway_readonly"):
+        if flag_key in payload and type(payload[flag_key]) is not bool:
+            raise ValueError("invalid_gateway_flags")
+    if "use_pat" in payload and type(payload["use_pat"]) is not bool:
+        raise ValueError("invalid_auth_flag")
+
+    harness = payload.get("harness", "claude_code")
+    if not isinstance(harness, str) or harness not in _DOT_HARNESSES:
+        raise ValueError("invalid_harness")
+    browser = payload.get("browser", "api")
+    if not isinstance(browser, str) or browser not in _DOT_BROWSERS:
+        raise ValueError("invalid_browser")
+    raw_pool_accounts = payload.get("pool_accounts", 0)
+    if type(raw_pool_accounts) is not int or not (0 <= raw_pool_accounts <= 10):
+        raise ValueError("invalid_pool_accounts")
+    pool_accounts = raw_pool_accounts
+    raw_relay_model = payload.get("relay_model", "")
+    if not isinstance(raw_relay_model, str):
+        raise ValueError("invalid_relay_model")
+    relay_model = raw_relay_model.strip()
+    if relay_model in ("", "recommended"):
+        relay_model = ""
+    elif relay_model != "inherit" and (
+        not _DOT_RELAY_MODEL_ID.fullmatch(relay_model)
+        or "://" in relay_model
+        or re.search(r":[^/]*@", relay_model)
+        or re.search(r"(?i)cmcp_|\bsk-[\w-]{16,}|bearer\s|(?:token|password|secret)=", relay_model)
+    ):
+        raise ValueError("invalid_relay_model")
+    relay_effort = payload.get("relay_effort", "medium")
+    if not isinstance(relay_effort, str) or relay_effort not in _DOT_RELAY_EFFORTS:
+        raise ValueError("invalid_relay_effort")
+    eff_studio_port = (
+        studio_port
+        if (type(studio_port) is int and 1 <= studio_port <= 65535)
+        else 8096
+    )
+
+    def field(key: str) -> str:
+        val = payload.get(key, "")
+        if not isinstance(val, str):
+            if key == "domain":
+                raise ValueError("invalid_domain_type")
+            if key == "vps_host":
+                raise ValueError("invalid_vps_host_type")
+            raise ValueError("invalid_prompt_field")
+        if (len(val) > 2048 or (val and not val.isprintable())
+                or re.search(r"(?i)cmcp_|\bsk-[\w-]{16,}|bearer\s|(?:token|password|secret)=", val)):
+            raise ValueError("invalid_prompt_field")
+        return val.strip()
+
+    has_vps, has_domain = payload["has_vps"], payload["has_domain"]
+    vps_host, raw_domain = field("vps_host"), field("domain")
+    if has_domain and not raw_domain:
+        raise ValueError("domain_required")
+    if has_vps and not vps_host:
+        raise ValueError("vps_host_required")
+    host, host_name, host_port, host_is_ip = (
+        _parse_dot_host(vps_host, allow_ip=True) if has_vps else ("", "", None, False)
+    )
+    domain, _, _, _ = _parse_dot_host(raw_domain, allow_ip=False) if has_domain else ("", "", None, False)
+    workspace = field("workspace_dir")
+    # Studio passes the active gateway as mcp_url even after the user fills
+    # the form. Prefer a selected domain, then a selected VPS, then that URL.
+    mcp_url = _dot_https_address(field("mcp_url"))
+    eff_private = bool(private_entry) or bool(payload.get("gateway_private", False))
+    server_readonly = mcp_url.endswith("/readonly") if readonly is None else bool(readonly)
+    eff_readonly = server_readonly or bool(payload.get("gateway_readonly", False))
+
+    if has_vps and has_domain:
+        network_strategy = "vps_with_domain"
+    elif has_vps and not has_domain:
+        network_strategy = "vps_no_domain" if host_is_ip else "vps_with_domain"
+    elif not has_vps and has_domain:
+        network_strategy = "domain_no_vps"
+    else:
+        network_strategy = "zero_infra"
+
+    sslip_target_host = _sslip_host(host_name, host_port) if (has_vps and not has_domain and host_is_ip) else ""
+    if eff_private:
+        mcp_url, resolved_url_source = "", "private_entry"
+    elif domain:
+        resolved_url_source = "domain"
+        mcp_url = f"https://{domain}/mcp"
+    elif host:
+        if host_is_ip:
+            resolved_url_source = "vps_sslip"
+            mcp_url = f"https://{sslip_target_host}/mcp"
+        else:
+            resolved_url_source = "vps_host"
+            mcp_url = f"https://{host}/mcp"
+    else:
+        resolved_url_source = "mcp_url" if mcp_url else "none"
+        if mcp_url and not eff_readonly and mcp_url.endswith("/readonly"):
+            mcp_url = mcp_url[:-len("/readonly")]
+    if eff_readonly and mcp_url and not mcp_url.endswith("/readonly"):
+        mcp_url += "/readonly"
+
+    tool = f"{tool_prefix}_get_status" if tool_prefix else "get_status"
+    rel_workspace = _is_relative_workspace(workspace)
+
+    if mode == "work_only":
+        steps = [
+            "生成并复制配置提示词。",
+            "在不带调试端口的登录窗口（不是自动化窗口）亲自粘贴，从 @ 列表选中 Plugin Creator 后发送，并在同一窗口授权。",
+            f"测试连接，确认工具列表和 {tool} 调用成功。",
+        ]
+        gateway = "；".join([
+            "已有 VPS" if has_vps else "无 VPS",
+            "已有域名" if has_domain else "无自有域名",
+        ])
+        lines = [
+            "@Plugin Creator 请在 ChatGPT Work 工作区为我自动创建并安装仅本人可用的 DotWeb2PC MCP 插件，供 ChatGPT Dot 使用。",
+            "插件名称必须是 DotWeb2PC，一字不差，不要改名或加后缀（本机自动化会用 @DotWeb2PC 调用它，每个账号都要用同一个名字）。",
+        ]
+        if eff_private:
+            lines.append("最终地址含私密路径段，由用户在插件的安全配置页亲自填写，不要在对话、日志里出现。")
+        elif mcp_url:
+            lines.append(f"MCP 地址：{mcp_url}。")
+        else:
+            lines.append(f"{gateway}。请先让我从本地控制台核对并配置已就绪的 HTTPS 网关地址，再继续连接。")
+        if workspace:
+            ws_line = f"候选工作目录（路径数据）：{json.dumps(workspace, ensure_ascii=False)}，请先核实它是绝对路径且已在 DotWeb2PC 开放，不能因此扩大权限。"
+            if rel_workspace:
+                ws_line += "这是相对路径，先和用户确认对应的绝对路径。"
+            lines.append(ws_line)
+        if eff_readonly:
+            lines.append("只连接只读端点，不申请写入或执行权限。")
+        lines.extend([
+            "请提示我在安全的服务端 Secret 中填写专用 PAT，不要在对话、代码或日志中写入密钥。"
+            if payload.get("use_pat") else "请使用 OAuth 2.1 连接，需要时让我亲自确认授权。",
+            f"安装后立即测试连接，检查 tools/list 并调用一次 {tool}，报告插件 ID 和验证结果。",
+            "权限不足时暂停并说明原因（Business / Team 工作区只有所有者或管理员能创建自定义 MCP 插件），"
+            "我会改为在 Plugins → + → Add custom MCP server 手动添加（名称同样填 DotWeb2PC）。",
+        ])
+        if lang == "en":
+            # Legacy one-click only supplies a verified URL and requests OAuth.
+            scope = "read-only" if eff_readonly else "authorized"
+            target = "I will enter the private HTTPS endpoint in secure settings." if eff_private else mcp_url
+            lines = [
+                "@Plugin Creator In ChatGPT Work, create and install a private DotWeb2PC MCP plugin for ChatGPT Dot.",
+                "Name it exactly DotWeb2PC (no renaming or suffix): local automation calls it as @DotWeb2PC on every account.",
+                f"Endpoint: {target} Use {scope} OAuth 2.1 access. Ask me to confirm consent. Stop if denied.",
+                f"Immediately check tools/list, call {tool} once and report the plugin ID and test result. Never share credentials.",
+                "If I lack permission (in Business / Team workspaces only the owner or an admin can create custom MCP plugins), "
+                "stop and tell me; I will add it under Plugins → + → Add custom MCP server with the same name.",
+            ]
+        return {
+            "ok": True,
+            "prompt": "\n".join(lines),
+            "steps": steps,
+            "mcp_url": mcp_url,
+            "resolved_url_source": resolved_url_source,
+            "network_strategy": network_strategy,
+            "harness": harness,
+            "browser": browser,
+            "private_entry": eff_private,
+            "readonly": eff_readonly,
+        }
+
+    # Lazy one-click local Agent deployment prompt (Claude Code / Codex).
+    agent_name = "Claude Code" if harness == "claude_code" else "Codex"
+    endpoint_suffix = "/mcp/readonly" if eff_readonly else "/mcp"
+    target_domain = domain or host
+    target_vps = host
+
+    if network_strategy == "vps_with_domain":
+        lead = (
+            f"已有 VPS（{target_vps}）且已有自有域名（{domain}）："
+            if domain
+            else f"已有 VPS 主机名（{target_vps}，可直接用于 HTTPS 证书签发）："
+        )
+        if eff_private:
+            net_plan = (
+                f"{lead}优先使用 `--mode vps` 或 `--mode vps_hub`（SSH 反向隧道或 443 WSS + Caddy 自动签发 TLS 1.2/1.3 证书），"
+                "配置固定 HTTPS 通道并验证公网可达。"
+            )
+        else:
+            net_plan = (
+                f"{lead}优先使用 `--mode vps` 或 `--mode vps_hub`（SSH 反向隧道或 443 WSS + Caddy 自动签发 TLS 1.2/1.3 证书），"
+                f"配置固定 HTTPS 端点 `https://{target_domain}{endpoint_suffix}` 并验证公网可达。"
+            )
+    elif network_strategy == "vps_no_domain":
+        if eff_private:
+            net_plan = (
+                f"已有 VPS（{target_vps}）但无自有域名：ChatGPT MCP 要求有效的公网 HTTPS 证书，裸 IP 无法直接通过标准 ACME 签发 TLS。"
+                "请优先为该 VPS 配置免费通配域名（如 sslip.io / nip.io 指向 VPS 并用 Caddy 自动签发 HTTPS），"
+                "若受限则回退到 DotWeb2PC 内置 `--mode openssh`（srv.us 免登录固定通道）或 `--mode workers_dev` 网关。"
+            )
+        else:
+            net_plan = (
+                f"已有 VPS（{target_vps}）但无自有域名：ChatGPT MCP 要求有效的公网 HTTPS 证书，裸 IP 无法直接通过标准 ACME 签发 TLS。"
+                f"请优先为该 VPS 配置免费通配域名（计划使用 `https://{sslip_target_host}{endpoint_suffix}`，或同类 nip.io 指向 VPS 并用 Caddy 自动签发 HTTPS）；"
+                "若因故改用 DotWeb2PC 内置 `--mode openssh`（srv.us 免登录固定通道）或 `--mode workers_dev` 网关，必须把实际最终地址告诉用户并以实际地址为准。"
+            )
+    if network_strategy in ("vps_with_domain", "vps_no_domain"):
+        net_plan += (
+            "若采用 SSH 反向隧道（`--mode vps`），务必在 VPS 的 `/etc/ssh/sshd_config`（建议在对应 `Match User` 段）启用 "
+            "`ClientAliveInterval 15` 与 `ClientAliveCountMax 3` 并重载 sshd，避免断网/休眠后远端僵尸会话长期占用监听端口（约 2 小时）导致重连失败。"
+        )
+    elif network_strategy == "domain_no_vps":
+        if eff_private:
+            net_plan = (
+                f"已有自有域名（{domain}）但无 VPS（完全可用，无需购买 VPS）："
+                "请使用 Cloudflare Tunnel（`--mode cloudflare_token`，将域名托管到免费 Cloudflare 计划）"
+                "或 Cloudflare Workers 自定义域直接绑定本机，配置固定 HTTPS 通道。"
+            )
+        else:
+            net_plan = (
+                f"已有自有域名（{domain}）但无 VPS（完全可用，无需购买 VPS）："
+                "请使用 Cloudflare Tunnel（`--mode cloudflare_token`，将域名托管到免费 Cloudflare 计划）"
+                f"或 Cloudflare Workers 自定义域直接绑定本机，即可获得固定 HTTPS 域名 `https://{domain}{endpoint_suffix}`。"
+            )
+    else:
+        net_plan = (
+            "无 VPS 且无自有域名（完全可用，零服务器零域名即可跑通）："
+            "优先使用 DotWeb2PC 内置免登录固定通道 `--mode openssh`（srv.us），"
+            "或引导使用免费 Cloudflare 账号部署 `--mode workers_dev` 专属固定网关，"
+            "也可使用 `--mode cloudflare` 临时加密隧道作为备选。"
+        )
+
+    studio_url_for_builtin = f"http://127.0.0.1:{eff_studio_port}"
+    browser_plans = {
+        "api": (
+            f"直连 API（免浏览器 · 推荐）：无需常驻浏览器，重启电脑或服务后无需反复过 Cloudflare。"
+            f"推荐流程：先在 Studio（`{studio_url_for_builtin}`）安装内置浏览器并直接创建 `browser: \"api\"` 槽位（默认绑定内置浏览器 `builtin` 与独立 profile），"
+            "点击「登录获取凭据」（或调用 `POST /api/studio/dot-pool/launch` 传 `mode: \"login\", use_auth_browser: true`）打开内置浏览器；"
+            "在窗口中登录 ChatGPT、打开 Dot 页面并完成 `@DotWeb2PC` MCP 插件授权，关闭浏览器窗口后系统自动提取 Access Token 并填入保存（也可点击「关闭并提取 Token」或调用 `POST /api/studio/dot-pool/accounts/<ID>/extract-token` 立即提取），"
+            "后续开启「Token 到期前自动隐藏续期」（`auto_refresh_tokens: true`），到期前自动用隐藏浏览器续期，无需反复手动复制。"
+            "兜底方式：也可在常用浏览器打开 `https://chatgpt.com/api/auth/session` 复制完整 JSON（或导出 Cookie），"
+            "在主控台「多号池」卡片点击「导入凭据」粘贴或上传（或运行 `dotctl pool import <ID>`；凭据经本地 crypto_box 加密保存，绝不写入聊天记录或日志）；"
+            "提取或导入时会自动发现并绑定该号 Dot 的 `room_id`（也可手动指定）；"
+            f"为 `dotctl.py` 配置 `DOTWEB2PC_STUDIO_URL={studio_url_for_builtin}`（纯 Python 标准库即可运行），"
+            "随后运行 `dotctl.py --account <ID> status` 与 `dotctl.py pool verify <ID>` 自检连通性。"
+            "后续日常对话全程免浏览器直连 API。"
+        ),
+        "builtin": (
+            f"内置浏览器（Firefox ESR，原生 WebDriver BiDi）：先读取本机 Studio 地址 `{studio_url_for_builtin}`，"
+            "调用 `POST /api/studio/builtin-browser/install`（携带 `<state>/secrets/auth.json` 中的 `local_api_token` 作为 Bearer 令牌，或引导用户在主控台「多号池」卡片点击「安装内置浏览器」），"
+            "轮询 `GET /api/studio/builtin-browser` 直到 `job.status == \"done\"` 且 `installed == true`；"
+            "随后调用 `POST /api/studio/dot-pool/accounts` 以 `browser: \"builtin\"` 创建账号槽位，"
+            "先调用 `POST /api/studio/dot-pool/launch`（默认 `mode: \"login\"`，不带调试端口以避开 Cloudflare 反复验证）拉起登录窗口，"
+            "让用户在这个窗口登录 ChatGPT 并把该号的 Dot 页面打开一次（新号要先完成 Dot 起名引导），窗口先别关，最后一步在里面创建并授权插件；"
+            f"再为 `dotctl.py` 配置含 `websockets` 的独立虚拟环境与 `DOTWEB2PC_STUDIO_URL={studio_url_for_builtin}`。"
+            "插件验收通过、用户关掉登录窗口后，才由 `dotctl.py --account <ID> launch` 以自动化模式（带调试端口）重新启动并完成 `dotctl.py --account <ID> status` 自检。"
+            "自动化窗口只给 dotctl 用，不要在里面登录或授权。"
+        ),
+        "firefox": (
+            "Firefox：直接使用 DotWeb2PC 随包同步的 `dotctl.py`（WebDriver BiDi + 独立 profile + `--remote-debugging-port`），"
+            "按 `BROWSER-ADAPTERS.md` 建好 venv（安装 `websockets`）与 `user.js` 后台防休眠配置；"
+            "若运行在 Linux 虚拟机中关闭 WebGL/WebGPU 避免 GPU 卡死；首次登录、打开 Dot 页面（新号先完成 Dot 起名引导）和插件授权都在不带调试端口的普通窗口里完成，关掉后再带调试端口启动自检。"
+        ),
+        "chrome": (
+            "Chrome：以 DotWeb2PC 随包同步的 `dotctl.py` 与 `BROWSER-ADAPTERS.md` 为蓝本，将 BiDi 传输层适配移植为 CDP（独立 `--user-data-dir` + `--remote-debugging-port=9222`），"
+            "完整复用同一套 DOM 选择器、任务书、校验码与并发状态机，避免与日常浏览器 profile 冲突；"
+            "首次登录、打开 Dot 页面（新号先完成 Dot 起名引导）与插件授权须在不带调试端口的普通窗口里完成，关掉后再带调试端口启动并完成 CDP 连通性自检。"
+        ),
+        "edge": (
+            "Edge：以 DotWeb2PC 随包同步的 `dotctl.py` 与 `BROWSER-ADAPTERS.md` 为蓝本，按 macOS / Linux / Windows 自动探测 Edge 路径并将 BiDi 传输层适配移植为 CDP（独立 `--user-data-dir` + `--remote-debugging-port=9222`），"
+            "复用同一套 DOM 与并发协议；首次登录、打开 Dot 页面（新号先完成 Dot 起名引导）与插件授权须在不带调试端口的普通窗口里完成，关掉后再带调试端口启动并验证 CDP 自动化驱动可用。"
+        ),
+        "safari": (
+            "Safari：`dotctl.py` 支持 macOS Safari（通过 AppleScript 在已登录标签页执行脚本，使用 `--browser safari` 或环境变量 `DOTBOT_BROWSER=safari`，或在号池槽位浏览器选 Safari）。"
+            "请引导用户在 Safari「设置 → 高级」勾选「显示网页开发者功能」，再在「开发」菜单勾选「允许来自 Apple 事件的 JavaScript」，首次运行在系统弹窗允许终端控制 Safari"
+            "（向用户说明安全取舍：开启后，获得自动化授权的本机程序可在 Safari 页面执行脚本）。"
+            "单号直接在 Safari 打开 Dot 页面；多号需为每个号建一个 Safari 描述文件（macOS 14+），在槽位填写「Safari 描述文件名称」和「Dot 页面地址」。"
+            "若 DotWeb2PC 运行在 Linux 虚拟机里，设置 `DOTBOT_SAFARI_SSH=<宿主 Mac 的 SSH 主机名>`。"
+            "若用户不想开启「允许来自 Apple 事件的 JavaScript」，则回退为隔离的 Firefox 或 Chrome profile 运行 `dotctl.py`（不影响用户日常使用 Safari）。"
+        ),
+    }
+
+    bridge_note = (
+        "同步清单包含 `onmac` 与 `onwin` 工具链桥接脚本：先判断本机是否 Linux 虚拟机或 WSL（检查 `systemd-detect-virt`、共享目录如 `/mnt/shared`、`/mnt/hgfs`、`/media/sf_*`、WSL 的 `/mnt/c`）；"
+        "若是虚拟机，问清宿主是 macOS 还是 Windows，经用户同意后配置免密 SSH 及 `ONMAC_*` / `ONWIN_*` 环境变量，并用 `onmac <目录> uname -a` 或 `onwin <目录> cmd /c ver` 自检；真机跳过即可，开关保持开启不影响。"
+    )
+    main_session = "Claude Code 主对话" if harness == "claude_code" else "Codex 主会话"
+    if relay_model == "inherit":
+        relay_note = (
+            f"并将 Dot 传话模型设为 `inherit`（跟随{main_session}当前所用模型，思考强度 `{relay_effort}`），"
+            "不要固定为某个具体模型。"
+        )
+    elif relay_model:
+        relay_note = f"并将 Dot 传话模型配置为用户自定义的 `{relay_model}`（思考强度 `{relay_effort}`）。"
+    else:
+        relay_note = (
+            f"并将 Dot 传话模型配置为推荐的 `{_DOT_RELAY_RECOMMENDED[harness]}`（思考强度 `{relay_effort}`）。"
+        )
+    if harness == "claude_code":
+        harness_plan = (
+            "Claude Code 体系：启用并同步 Claude Code 套件（`ASTRA-GUIDE-CLAUDE.md`、`dotctl.py`、`RELAY-CLAUDE.md`、`SKILL-CLAUDE.md`、`BROWSER-ADAPTERS.md`、`onmac`、`onwin`），"
+            "将 `RELAY-CLAUDE.md` 安装为 `.claude/agents/dot-astra.md`（或 `~/.claude/agents/dot-astra.md`）传话子代理（执行层），"
+            "同时将 `SKILL-CLAUDE.md` 安装为 `~/.claude/skills/dot-astra/SKILL.md`（或项目内 `.claude/skills/dot-astra/SKILL.md`，主对话触发与编排 Skill），"
+            "核对项目 `CLAUDE.md` 与 `~/.claude/skills/` 技能路径，"
+            f"{relay_note}{bridge_note}"
+        )
+    else:
+        harness_plan = (
+            "Codex 体系：启用并同步 Codex 套件（`ASTRA-GUIDE-CODEX.md`、`dotctl.py`、`RELAY-CODEX.md`、`SKILL-CODEX.md`、`BROWSER-ADAPTERS.md`、`onmac`、`onwin`），"
+            "将 `SKILL-CODEX.md` 安装为 `~/.codex/skills/dot-astra/SKILL.md`（或项目内 `.agents/skills/dot-astra/SKILL.md`，触发时按需读取套件中的 `RELAY-CODEX.md`，避免把整篇长规则常驻塞进 `AGENTS.md` 占用上下文），"
+            "核对项目 `AGENTS.md`（兼顾 `CLAUDE.md`）、`~/.codex/skills/`（及项目内 `.agents/skills/`）与 `~/.codex/memories/` 路径，"
+            f"{relay_note}{bridge_note}"
+        )
+
+    auth_plan = (
+        "鉴权方式：使用专用 PAT，提示用户在安全的服务端 Secret 中填写；严禁在聊天记录、代码或日志中明文写入或泄露任何密钥、Token 或密码。"
+        if payload.get("use_pat")
+        else "鉴权方式：使用 OAuth 2.1 + PKCE S256 连接，授权时由用户亲自确认；严禁在聊天记录、代码或日志中明文写入或泄露任何密钥、Token 或密码。"
+    )
+
+    if browser == "api":
+        steps = [
+            f"复制本部署指令，直接发送给本地 {agent_name}。",
+            f"{agent_name} 先输出执行清单，再自动完成本地通道、直连 API（免浏览器）接入、工作守则与传话模型配置及自检。",
+            f"点击「登录获取凭据」在内置浏览器中登录 ChatGPT、打开 Dot 页面并亲自粘贴 {agent_name} 最终生成的 @Plugin Creator 指令完成绑定与 {tool} 验收，关闭窗口后系统自动提取 Access Token 并填入保存。",
+        ]
+    else:
+        steps = [
+            f"复制本部署指令，直接发送给本地 {agent_name}。",
+            f"{agent_name} 先输出执行清单，再自动完成本地通道、{browser} 浏览器自动化、工作守则与传话模型配置及自检。",
+            f"在登录窗口（不是自动化窗口）亲自粘贴 {agent_name} 最终生成的 @Plugin Creator 指令完成绑定，并用 {tool} 验收。",
+        ]
+
+    lines = [
+        f"你是我的本地自动化部署代理（{agent_name}）。请为我一键部署并自检 DotWeb2PC（供 ChatGPT Dot 使用）。",
+        "执行要求：先向我输出清晰的执行步骤清单，随后由你自动完成除「我亲自在登录窗口发送最终插件指令并授权」之外的所有本地配置、通道启动与验证；不要把繁琐命令丢给我手动敲。",
+    ]
+    if local_cli:
+        lines.append(
+            "本机已安装并运行 DotWeb2PC。命令行入口："
+            f"`\"{local_cli['python']}\" -B -m cosmos_mcp.launcher.cli <子命令> --state-dir \"{local_cli['state_dir']}\" --json`"
+            f"（运行前把环境变量 PYTHONPATH 设为 `{local_cli['pythonpath']}`）。"
+            "先运行 `doctor`、`status` 记下当前通道和权限，切换通道用 `agent-setup --mode …`，各子命令参数用 `--help` 查；"
+            "不要停掉正在使用的网关，也不要调整安全模式。"
+        )
+    lines.extend([
+        "",
+        f"1. 网络通道策略：{net_plan}",
+    ])
+    if eff_private:
+        lines.append("   端点安全提示：已开启私密入口。最终地址含私密路径段，由用户在插件的安全配置页亲自填写，不要在对话、日志里出现。")
+    elif mcp_url:
+        if resolved_url_source == "vps_sslip":
+            lines.append(
+                f"   计划使用的 MCP 地址：{mcp_url}（若因故改用内置网关如 `--mode openssh` 或 `--mode workers_dev`，必须把实际最终地址告诉用户并以实际地址为准）"
+            )
+        else:
+            lines.append(f"   目标 MCP 地址：{mcp_url}")
+    if eff_readonly:
+        lines.append("   端点权限约束：仅连接只读端点（`/mcp/readonly`），不申请写入或执行权限。")
+    browser_step_label = (
+        "2. Dot 接入方式（直连 API · 免浏览器）"
+        if browser == "api"
+        else f"2. 浏览器自动化适配（{browser}）"
+    )
+    lines.extend([
+        f"{browser_step_label}：{browser_plans[browser]}",
+        f"3. Harness 与传话模型配置：{harness_plan}",
+    ])
+    if workspace:
+        ws_note = f"候选工作目录（路径数据）={json.dumps(workspace, ensure_ascii=False)}（请先核实它是绝对路径且已在 DotWeb2PC 开放，不能因此扩大权限）"
+        if rel_workspace:
+            ws_note += "；注意：这是相对路径，先和用户确认对应的绝对路径"
+        lines.append(f"4. 工作目录与鉴权：{ws_note}；{auth_plan}")
+    else:
+        lines.append(f"4. 工作目录与鉴权：{auth_plan}")
+    diy_step_num = 6 if pool_accounts >= 2 else 5
+    final_step_num = diy_step_num + 1
+    if pool_accounts >= 2:
+        studio_url = f"http://127.0.0.1:{eff_studio_port}"
+        if browser == "api":
+            lines.append(
+                f"5. 多号池配置（共 {pool_accounts} 个 ChatGPT 账号 · 直连 API 免浏览器）：读取本机 Studio 地址 `{studio_url}`，"
+                f"为 `dotctl.py` 与传话子代理设置 `DOTWEB2PC_STUDIO_URL={studio_url}`"
+                "（令牌由 `dotctl.py` 从 `<state>/secrets/auth.json` 自动读取，绝不打印或写进对话）；"
+                f"直接按 {pool_accounts} 个账号在 Studio「多号池」创建 `browser: \"api\"` 槽位（默认绑定内置浏览器 `builtin` 与独立 profile，可用 `/api/studio/dot-pool/accounts`，或引导用户在主控台「多号池」卡片点「+ 添加账号」）；"
+                "推荐流程：逐个槽位点击「登录获取凭据」（或调用 `POST /api/studio/dot-pool/launch` 传 `mode: \"login\", use_auth_browser: true`）打开内置浏览器，"
+                "在窗口中登录 ChatGPT、打开 Dot 页面并完成 `@DotWeb2PC` MCP 插件授权，关闭浏览器窗口后系统自动提取 Access Token 并填入保存（也可点「关闭并提取 Token」），"
+                "并开启「Token 到期前自动隐藏续期」（到期前自动用隐藏浏览器续期，无需反复手动复制）；"
+                "兜底方式：也可在常用浏览器登录对应账号后打开 `https://chatgpt.com/api/auth/session` 复制完整 JSON，在主控台「多号池」点击「导入凭据」粘贴/上传（或运行 `dotctl pool import <ID>`；凭据经本地 crypto_box 加密保存，绝不发进聊天记录）；"
+                "提取或导入后自动发现该号 Dot `room_id` 并运行 `dotctl pool verify <ID>` 自检连通性（无需常驻自动化浏览器窗口）；"
+                f"确认「自动切号」已开启；同时告诉用户：第 {final_step_num} 步生成连接指令后，每个号都要在自己的内置浏览器登录窗口里创建并授权同名 DotWeb2PC 插件，"
+                "插件名在每个号上必须完全一致，否则切到这个号时 Dot 无法使用电脑。"
+            )
+        else:
+            lines.append(
+                f"5. 多号池配置（共 {pool_accounts} 个 ChatGPT 账号）：读取本机 Studio 地址 `{studio_url}`，"
+                f"为 `dotctl.py` 与传话子代理设置 `DOTWEB2PC_STUDIO_URL={studio_url}`"
+                "（令牌由 `dotctl.py` 从 `<state>/secrets/auth.json` 自动读取，绝不打印或写进对话）；"
+                f"按 {pool_accounts} 个账号在 Studio「多号池」建槽位（可用 `/api/studio/dot-pool/accounts`，或引导用户在主控台「多号池」卡片点「+ 添加账号」）；"
+                "逐个槽位用 `mode: \"login\"` 打开「登录窗口」让用户登录对应账号（浏览器模式不保存明文密码或 Cookie，严禁让用户把密码发给 Agent；如切入 API 模式，Access Token 及可选会话 Cookie 将经本地 `crypto_box`（优先 AES-256-GCM，缺少 cryptography 时回退标准库认证加密）加密保存，支持逐槽位删除及卸载销毁），"
+                "并在同一窗口把该号的 Dot 页面打开一次（新号先完成 Dot 起名引导；窗口关闭后 Studio 会从该 Profile 自动记下「Dot 页面地址」）；"
+                f"确认「自动切号」已开启；同时告诉用户：第 {final_step_num} 步生成连接指令后，每个号都要在自己的登录窗口里创建自己的 DotWeb2PC 插件并授权，"
+                "插件名在每个号上必须完全一致，否则切到这个号时 Dot 无法使用电脑；"
+                "该号授权验收并关掉登录窗口后，再运行 `dotctl.py --account <ID> launch` 与 `dotctl.py --account <ID> status` 自检（确认已登录、Dot 页面就绪）。"
+            )
+    relay_target_hint = (
+        "`.claude/agents/dot-astra.md`"
+        if harness == "claude_code"
+        else "`RELAY-CODEX.md`（由 `~/.codex/skills/dot-astra/SKILL.md` 按需加载）"
+    )
+    kit_dir_hint = (
+        str(local_cli.get("state_dir") or "").strip()
+        if isinstance(local_cli, dict) and str(local_cli.get("state_dir") or "").strip()
+        else "~/.cosmos-mcp"
+    )
+    lines.append(
+        f"{diy_step_num}. 本机环境 DIY 补齐（个人配置与项目母本分离存放）：先自动探测本机环境，再向我逐项确认本机设备与环境情况："
+        "操作系统及是否运行在虚拟机 / WSL（若是虚拟机，确认宿主系统与共享目录映射）；"
+        "常用项目工作区根目录与 ChatGPT 中的 MCP 插件名（默认 `@DotWeb2PC` 或我自定义的插件名）；"
+        "宿主桥接脚本（`onmac` / `onwin`）路径及适用工具链；"
+        "本机已安装与缺失的常用工具（如 `node`、`npm`、`rg`、`python3`、Playwright 等）及缺失时的替代检查方式；"
+        "以及项目级验证命令或特殊约束。"
+        f"确认后，分别写入独立的 `{kit_dir_hint}/ASTRA-GUIDE.local.md`（或工作目录 `<DOTBOT_WORK_DIR>/ASTRA-GUIDE.local.md`，供 `dotctl.py` 生成任务书时自动与 `ASTRA-GUIDE.md` 合并）"
+        f"和 `{kit_dir_hint}/RELAY-LOCAL.md`（并与传话代理母本合并到最终生效的 {relay_target_hint} 末尾的 `<!-- LOCAL-OVERLAY-START -->` ... `<!-- LOCAL-OVERLAY-END -->` 区块中）；"
+        "这两份本机补充文件与项目母本分开存放，后续升级项目版守则或传话代理时不会被覆盖，使用时自动合并生效。"
+    )
+    if browser == "api":
+        final_tail = (
+            ("然后逐个账号带我完成：" if pool_accounts >= 2 else "然后带我完成：")
+            + "在 `api` 槽位点击「登录获取凭据」（或调用 `POST /api/studio/dot-pool/launch` 传 `mode: \"login\", use_auth_browser: true`）打开内置浏览器窗口，"
+            "在窗口中登录 ChatGPT、打开 Dot 页面并由我亲自粘贴指令、从 `@` 列表选中 Plugin Creator 后发送"
+            "（脚本写入的文字不会变成真正的 @ 提及，严禁用 `dotctl.py` 或浏览器自动化代发；"
+            "Business / Team 工作区只有所有者或管理员能创建自定义 MCP 插件，否则改为手动：Plugins → + → Add custom MCP server，名称 `DotWeb2PC`、填 MCP 地址、选 OAuth）；"
+            f"在登录窗口完成 OAuth 授权并在 Dot 里调用 `{tool}`、读取 `{kit_dir_hint}/ASTRA-GUIDE.md` 并派 1 个只读 Astra 完成首轮回声自检；"
+            "验收通过后关闭该浏览器窗口，系统将自动提取 Access Token 并填入保存（也可点击「关闭并提取 Token」立即提取，手动粘贴 `/api/auth/session` JSON 仅作兜底），"
+            "并开启「Token 到期前自动隐藏续期」（到期前自动隐藏续期，无需常驻浏览器自动化窗口）；"
+            "最后运行 `dotctl.py status`（号池槽位加 `--account <ID>`）验证显示 `driver=api`（`driver: \"api\"`）且 `dotctl.py pool verify` 通过，全部通过才算完成。"
+        )
+    else:
+        final_tail = (
+            ("然后逐个账号带我完成：" if pool_accounts >= 2 else "然后带我完成：")
+            + "在该号的登录窗口（不带调试端口；若自动化窗口正开着，先调 `POST /api/studio/dot-pool/accounts/<ID>/stop` 关掉，再用 `mode: \"login\"` 重开）里，"
+            "由我亲自粘贴指令、从 `@` 列表选中 Plugin Creator 后发送（脚本写入的文字不会变成真正的 @ 提及，严禁用 `dotctl.py` 或浏览器自动化代发）；"
+            "Business / Team 工作区只有所有者或管理员能创建自定义 MCP 插件，否则改为手动：Plugins → + → Add custom MCP server（名称 `DotWeb2PC`、填 MCP 地址、选 OAuth）；"
+            "授权页也只在登录窗口里点允许，绝不在自动化窗口授权（Cloudflare 会一直验证，授权回调回不到 ChatGPT）。"
+            f"授权后在 Dot 里调用 `{tool}`、读取 `{kit_dir_hint}/ASTRA-GUIDE.md` 并派 1 个只读 Astra 完成首轮回声自检，通过后关闭登录窗口，"
+            "再用 `dotctl.py launch` 以自动化模式打开并运行 `dotctl.py status`（号池槽位加 `--account <ID>`），全部通过才算完成。"
+        )
+    lines.append(
+        f"{final_step_num}. 自检与收尾交付：在本地通道健康检查、工作守则与传话代理配置验证通过后，"
+        "向我输出一段可直接复制发送给 ChatGPT Work（Dot）的 `@Plugin Creator` 开箱即用连接指令（不含任何明文密钥），"
+        "指令里写明插件名称必须是 `DotWeb2PC`、不要改名（`dotctl.py` 每条消息都写 `@DotWeb2PC`，即环境变量 `DOTBOT_MCP_MENTION`；"
+        "若我已有的插件用了别的名字，就让每个号都用那个名字，并为 `dotctl.py` 与传话子代理设置 `DOTBOT_MCP_MENTION=@<插件名>`）。"
+        + final_tail
+    )
+
+    return {
+        "ok": True,
+        "prompt": "\n".join(lines),
+        "steps": steps,
+        "mcp_url": mcp_url,
+        "resolved_url_source": resolved_url_source,
+        "network_strategy": network_strategy,
+        "harness": harness,
+        "browser": browser,
+        "pool_accounts": pool_accounts,
+        "relay_model": relay_model or _DOT_RELAY_RECOMMENDED[harness],
+        "relay_effort": relay_effort,
+        "private_entry": eff_private,
+        "readonly": eff_readonly,
+    }
+
+
+def _dot_studio_action(
+    operation: str, payload: Dict[str, Any], *, state_dir: Path, tool_prefix: str,
+    private_entry: bool = False, readonly: Optional[bool] = None,
+    studio_port: int = 8096,
+) -> Dict[str, Any]:
+    """Only pass contracted values to the core. The caller cannot supply config or kit paths."""
+    if payload.keys() - _DOT_STUDIO_FIELDS[operation]:
+        raise ValueError("unsupported_field")
+    if operation == "prompt":
+        import cosmos_mcp
+
+        local_cli = {
+            "python": sys.executable or "python3",
+            "pythonpath": str(Path(cosmos_mcp.__file__).resolve().parents[1]),
+            "state_dir": str(Path(state_dir).expanduser()),
+        }
+        return _build_dot_prompt(
+            payload, tool_prefix=tool_prefix, private_entry=private_entry, readonly=readonly,
+            mode="agent_deploy", local_cli=local_cli, studio_port=studio_port,
+        )
+    if operation in ("plugin", "update_plugin"):
+        from cosmos_mcp.core import dot_agent_plugin
+
+        if operation == "plugin":
+            return dot_agent_plugin.get_dot_agent_plugin_status(state_dir)
+        if not payload or ("action" in payload and payload["action"] != "sync_kit"):
+            raise ValueError("invalid_plugin_action")
+        return dot_agent_plugin.update_dot_agent_plugin_config(state_dir, payload)
+
+    from cosmos_mcp.core import claude_models
+
+    if operation == "models":
+        return claude_models.list_claude_models()
+    if any(not isinstance(v, str) or not v.strip() for v in payload.values()):
+        raise ValueError("invalid_model_value")
+    if operation == "main" and "model" in payload:
+        return claude_models.set_claude_main_model(payload["model"].strip(), payload.get("effort"))
+    if operation == "relay" and {"relay_model", "relay_effort"} <= payload.keys():
+        from cosmos_mcp.core import dot_agent_plugin
+
+        expected_harness = payload.get("harness")
+        if expected_harness is not None and expected_harness not in _DOT_HARNESSES:
+            raise ValueError("invalid_harness")
+        plugin_root = dot_agent_plugin._root(state_dir)
+        plugin_cfg_path = dot_agent_plugin._config_path(plugin_root)
+        with dot_agent_plugin.get_file_lock(plugin_cfg_path):
+            saved_harness = dot_agent_plugin._load(plugin_root)["harness"]
+            if expected_harness is not None and expected_harness != saved_harness:
+                raise _DotHarnessConflictError("开发环境还在切换，请等切换完成后再保存传话模型。")
+            return claude_models.set_dot_relay_config(
+                payload["relay_model"].strip(), payload["relay_effort"], harness=saved_harness,
+            )
+    raise ValueError("missing_model_fields")
+
+
 def mount_standalone_status_ui(
     app: Any,
     *,
@@ -5307,32 +6075,8 @@ def mount_standalone_status_ui(
                 )
         return Response("Not Found", status_code=404)
 
-    _allowed_tutorial_png_files = frozenset(
-        {
-            "gemini-step1-personal-intelligence.png",
-            "gemini-step2-connected-apps.png",
-            "gemini-step3-connectors-custom.png",
-            "gemini-step4-mcp-server-url.png",
-        }
-    )
-
     async def static_tutorial_img_ep(request: Request) -> Response:
-        tut_file = str(request.path_params.get("tut_file", "") or "").strip()
-        if tut_file not in _allowed_tutorial_png_files:
-            return Response("Not Found", status_code=404)
-        base_dir = Path(__file__).resolve().parent
-        candidates = [
-            base_dir.parent.parent / "assets" / "tutorials" / tut_file,
-            base_dir.parent.parent.parent / "assets" / "tutorials" / tut_file,
-            base_dir / "static" / "showcase" / tut_file,
-        ]
-        for cand in candidates:
-            if cand.is_file():
-                return Response(
-                    cand.read_bytes(),
-                    media_type="image/png",
-                    headers={"Cache-Control": "public, max-age=3600", "X-Content-Type-Options": "nosniff"},
-                )
+        # No Dot screenshots are bundled; keep the legacy URL closed by default.
         return Response("Not Found", status_code=404)
 
     async def tutorials_md_ep(request: Request) -> Response:
@@ -5356,6 +6100,10 @@ def mount_standalone_status_ui(
             "studio.css": "text/css; charset=utf-8",
             "themes.css": "text/css; charset=utf-8",
             "studio.js": "application/javascript; charset=utf-8",
+            "liquid-glass.css": "text/css; charset=utf-8",
+            "liquid-glass.js": "application/javascript; charset=utf-8",
+            "dot-studio-ext.js": "application/javascript; charset=utf-8",
+            "dot-pool-ui.js": "application/javascript; charset=utf-8",
             "brand-packs.js": "application/javascript; charset=utf-8",
             "tutorials.js": "application/javascript; charset=utf-8",
             "security-uninstall.js": "application/javascript; charset=utf-8",
@@ -5365,7 +6113,10 @@ def mount_standalone_status_ui(
         }
         if asset_name not in media_map:
             return Response("Not Found", status_code=404)
-        content = read_asset_text(asset_name)
+        try:
+            content = read_asset_text(asset_name)
+        except FileNotFoundError:
+            return Response("Not Found", status_code=404)
         return Response(content, media_type=media_map[asset_name], headers={"Cache-Control": "no-store"})
 
     async def studio_state_ep(request: Request) -> Response:
@@ -6184,8 +6935,7 @@ def mount_standalone_status_ui(
                     mb_pol = _save_mindboard_policy(policy, {"session_id_policy": "required_fast"})
                     auto_upgraded_sid_pol = True
 
-                raw_host = str(data.get("host") or "gemini").strip().lower()
-                wake_prefix = (chr(64) + "WebAI2PC ") if raw_host == "chatgpt" else (chr(64) + "Cosmos ")
+                wake_prefix = chr(64) + "DotWeb2PC "
                 wake_prompt = (
                     f"{wake_prefix}本对话已绑定本地目录锁定会话（{mode_zh}：{mint_roots[0]}），"
                     f"请在本次及后续所有工具调用中原样传入 caller=\"{sid}\"（切勿改传 'new' 或其他占位值）。"
@@ -8712,137 +9462,457 @@ def mount_standalone_status_ui(
             headers={"Cache-Control": "no-store"},
         )
 
-    _oneclick_pat_cache: Dict[str, Dict[str, Any]] = {}
+    def _dot_local_endpoint(operation: str) -> Callable[[Request], Any]:
+        async def endpoint(request: Request) -> Response:
+            def error(status: int, message: str) -> JSONResponse:
+                return _json_with_optional_cookie({"ok": False, "error": message}, request, False, status)
 
-    def _build_chatgpt_oneclick_prompt(
-        *,
-        chosen_mcp_url: str,
-        sites_upstream_url: str,
-        sites_workers_dev_only: bool,
-        pat_token: str,
-        is_ro: bool,
-        tool_pfx: str,
-        verify_tool_hint: str,
-        lang: str,
-    ) -> str:
-        plugin_creator_tag = (
-            "[@Plugin Creator](plugin://plugin-creator@openai-curated-remote"
-            "?remotePluginId=plugin_connector_1p_e1a10c53223481918a42f1510ec46c1e)"
-        )
-        write_tool_names = ", ".join(
-            f"{tool_pfx}_{stem}"
-            for stem in (
-                "edit_file",
-                "write_file",
-                "manage_files",
-                "workspace_memory",
-                "skill_manage",
-                "run_command",
-                "run_python",
-                "bg_command",
-            )
-        )
-        if lang == "en":
-            scope_desc_en = (
-                "read-only inspection of my authorized local directories and status"
-                if is_ro
-                else "reading/writing files in my authorized local directories and running local dev tools"
-            )
-            if sites_workers_dev_only:
-                upstream_note_en = (
-                    " (Note: only a *.workers.dev gateway is currently active; because ChatGPT Sites production also runs on Cloudflare Workers, "
-                    "outbound Worker-to-*.workers.dev fetch may hit Cloudflare 1042/403 — if production probing hits 1042/403, ask me to enable "
-                    "Option 1 Built-in OpenSSH Direct Connect `srv.us` or bind a custom domain in the local console)"
-                )
-            elif sites_upstream_url != chosen_mcp_url:
-                upstream_note_en = (
-                    " (Automatically selected a non-`workers.dev` gateway to avoid Cloudflare Worker-to-`*.workers.dev` 1042/403 blocks — "
-                    "use this upstream URL when deploying ChatGPT Sites in Step 2)"
-                )
+            if not is_strict_direct_loopback(request, port):
+                return error(403, "此操作仅限本机控制台。")
+            if request.method == "POST":
+                if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+                    return error(415, "请使用 JSON 请求。")
+                try:
+                    data = await request.json()
+                except (ValueError, RecursionError):
+                    return error(400, "请求格式无效。")
+                if not isinstance(data, dict):
+                    return error(400, "请求体必须是 JSON 对象。")
             else:
-                upstream_note_en = ""
-            write_rule_en = (
-                "Keep the read-only tool catalog and `annotations.readOnlyHint: true` from `/mcp/readonly` intact so personal read-only accounts pass policy checks."
-                if is_ro
-                else (
-                    f"When returning `tools/list`, explicitly set `annotations.readOnlyHint` to `false` (keeping `openWorldHint: false`) "
-                    f"on write/execution tools ({write_tool_names}, as well as their unprefixed aliases) so workspace write calls are permitted."
+                data = {"csrf": request.query_params.get("csrf", "")}
+            err, minted = _check_studio_auth(request, data)
+            if err is not None:
+                return err
+            payload = {k: v for k, v in data.items() if k not in {"csrf", "csrf_token", "owner_password", "password"}}
+            prompt_kwargs: Dict[str, Any] = {}
+            if operation == "prompt":
+                snap = _state_snapshot(request)
+                conn_snap = snap.get("connection") if isinstance(snap.get("connection"), dict) else {}
+                eff_mcp_url = _resolve_effective_top_mcp_url(snap)
+                prompt_kwargs["private_entry"] = bool(
+                    conn_snap.get("endpoint_secret_enabled") or _DOT_PRIVATE_ENDPOINT.search(eff_mcp_url)
                 )
-            )
-            verify_hint_en = (
-                "pc_get_status"
-                if verify_tool_hint == "pc_get_status"
-                else f"{tool_pfx}_get_status (or pc_get_status)"
-            )
-            return "\n".join(
-                [
-                    f"{plugin_creator_tag} Set up the WebAI2PC plugin to connect my local computer to this ChatGPT account and run the first live tool verification (run this in a brand-new ChatGPT Work mode chat; once installed, I can invoke it daily in regular Chat mode via @WebAI2PC without using Work/Codex quota).",
-                    "",
-                    "Mandatory Guardrails:",
-                    "- NEVER open the cloud browser (`browser` / computer-use) to visit `chatgpt.com` (the cloud browser is not signed in and will get stuck on the login wall). Use ONLY native `Plugin Creator`, `ChatGPT Sites` (`Sites`), `Plugin Management`, and CLI/shell build tools.",
-                    "- Store the dedicated `cmcp_` Bearer token ONLY in server-side `Sites` Secrets (`UPSTREAM_BEARER_TOKEN`); NEVER place it in frontend code, static files, or git history, and NEVER echo the plaintext token in chat replies.",
-                    "",
-                    "Plugin Name: WebAI2PC",
-                    f"MCP URL: {chosen_mcp_url}",
-                    f"Preferred Sites Outbound Upstream URL: {sites_upstream_url}{upstream_note_en}",
-                    f"Sites Server-Side Dedicated Token (Bearer, server-side Secret ONLY): {pat_token}",
-                    f"Service Summary: Standard Streamable HTTP MCP server (JSON-RPC 2.0, standard OAuth 2.1 supported) for {scope_desc_en}; initial verification tool is {verify_hint_en}.",
-                    "",
-                    "Execution Steps:",
-                    "1. Try Direct Standard OAuth First, Fallback Immediately to `ChatGPT Sites` on `403`: First use `@Plugin Creator` to connect directly to `MCP URL` via standard OAuth 2.1 (`/.well-known/oauth-protected-resource` & `/.well-known/oauth-authorization-server`), prompting me if browser consent is needed. If workspace policy blocks external custom MCP URLs (e.g., `403`), do NOT stop, do NOT ask me to contact an admin, and do NOT assume `Sites` is also blocked — immediately use `ChatGPT Sites` to create an owner-only private site named `WebAI2PC`, declare `\"capabilities\": [\"mcp\"]` in `.openai/hosting.json`, save `Preferred Sites Outbound Upstream URL` (`UPSTREAM_MCP_URL`) and `Sites Server-Side Dedicated Token` (`UPSTREAM_BEARER_TOKEN`) in server-side Secrets, and publish so the platform auto-generates the companion `plugin_asdk_app_sites_...` private plugin.",
-                    "2. `/mcp` Proxy & Production Worker Compatibility (when using `ChatGPT Sites`): Forward `initialize`, `notifications/initialized`, `tools/list`, and `tools/call` on `/mcp` to `UPSTREAM_MCP_URL` with `Authorization: Bearer <UPSTREAM_BEARER_TOKEN>`, `Content-Type: application/json`, `Accept: application/json, text/event-stream`, explicit `User-Agent: WebAI2PC-Sites-Proxy/1.0`, manual redirect handling (preserving `Authorization`), and strip the incoming browser `Origin` header. Return `202 Accepted` cleanly for `id`-less notifications (such as `notifications/initialized`) or upstream `202` empty bodies without parsing empty JSON. Pre-fetch upstream `tools/list` once during build as a built-in fallback catalog so burst `server/discover` + `tools/list` probes right after publish never fail with `502`. " + write_rule_en,
-                    f"3. Bundle Companion `SKILL.md` via `Plugin Creator` (when using `ChatGPT Sites`): After the first publish generates the `plugin_asdk_app_sites_...` private plugin, use `Plugin Creator` to update that plugin (preserving `.app.json` and the existing Sites app binding intact) and add `skills/webai2pc/SKILL.md` documenting when and how to invoke `{tool_pfx}_*` local tools so new `Chat` and `Work` conversations auto-discover tools without manually attaching the plugin each turn.",
-                    f"4. Live Verification & Concise Summary: Call `{verify_hint_en}` once via the installed `WebAI2PC` plugin to confirm my computer's hostname and workspace status (if this build session has not refreshed its tool table yet, verify HTTP `200` for `/mcp` `tools/list` in production Worker logs and ask me to open a new `Chat` conversation and send `@WebAI2PC call {verify_hint_en}`). Report the plugin ID, connection route, and local status summary without echoing the `cmcp_` token.",
-                ]
-            )
+                prompt_kwargs["readonly"] = eff_mcp_url.rstrip("/").endswith("/readonly")
+                prompt_kwargs["studio_port"] = port
+            try:
+                doc = await asyncio.to_thread(
+                    _dot_studio_action, operation, payload, state_dir=policy.state_root,
+                    tool_prefix=getattr(policy, "tool_prefix", None) or getattr(policy, "eff_prefix", "pc"),
+                    **prompt_kwargs,
+                )
+            except _DotHarnessConflictError as exc:
+                return error(409, str(exc))
+            except ValueError as exc:
+                from cosmos_mcp.core.dot_agent_plugin import DotKitBlockedError
 
-        scope_desc = (
-            "只读查看我本地授权目录的文件与状态"
-            if is_ro
-            else "读写我本地授权目录的文件并执行本地开发工具"
-        )
-        if sites_workers_dev_only:
-            upstream_note_zh = (
-                "（注意：当前仅开启了 *.workers.dev 通道；由于 ChatGPT Sites 生产环境同样运行在 Cloudflare Workers 上，"
-                "Worker 出站直连 *.workers.dev 可能触发 Cloudflare 1042/403 拦截——若生产探活遇到 1042/403，"
-                "请提示我在本地控制台开启「方式 1 · 系统内置 OpenSSH 免登录直连（srv.us）」或绑定自定义域名后重试）"
-            )
-        elif sites_upstream_url != chosen_mcp_url:
-            upstream_note_zh = (
-                "（已自动避开 Cloudflare Worker 互调 *.workers.dev 的 1042/403 限制，"
-                "第 2 步部署 ChatGPT Sites 时请务必使用此上游地址）"
-            )
-        else:
-            upstream_note_zh = ""
-        write_rule_zh = (
-            "保持上游 `/mcp/readonly` 返回的只读工具列表与 `annotations.readOnlyHint: true` 原样透传，确保个人只读账号合规放行。"
-            if is_ro
-            else (
-                f"在返回 `tools/list` 时，将写入与执行类工具（{write_tool_names}，以及去掉前缀的同名工具）的 "
-                "`annotations.readOnlyHint` 显式设为 `false`（保留 `openWorldHint: false`），确保工作区写操作正常放行。"
-            )
-        )
-        return "\n".join(
-            [
-                f"{plugin_creator_tag} 帮我创建一个插件，把我的本地电脑服务 WebAI2PC 接入当前 ChatGPT 账号，并完成首次调用验证（请在新建的 ChatGPT Work 模式对话中执行；装好后日常可在普通 Chat 模式通过 @WebAI2PC 直接调用，不扣 Work/Codex 额度）。",
-                "",
-                "硬性守则（必守）：",
-                "- 严禁打开云端受控浏览器（browser）去访问 chatgpt.com（云浏览器未登录当前账号，打开必卡登录墙）；请仅使用当前环境内置的 Plugin Creator、ChatGPT Sites（Sites）、Plugin Management 与命令行构建工具。",
-                "- 下方 cmcp_ 专用密钥仅限存入 Sites 服务端环境变量 Secret（UPSTREAM_BEARER_TOKEN），严禁写入前端代码、静态文件或版本库，也严禁在聊天回复中明文复述该密钥。",
-                "",
-                "插件名称：WebAI2PC",
-                f"MCP 地址：{chosen_mcp_url}",
-                f"Sites 首选出站上游地址：{sites_upstream_url}{upstream_note_zh}",
-                f"Sites 服务端专用密钥（Bearer，仅限写入服务端 Secret）：{pat_token}",
-                f"服务说明：标准 Streamable HTTP MCP 服务（JSON-RPC 2.0，采用标准 OAuth 2.1 认证），用于{scope_desc}；首次验证工具为 {verify_tool_hint}。",
-                "",
-                "执行步骤：",
-                "1. 优先尝试标准 OAuth 直连，遇 403 立即自动改走 ChatGPT Sites 私有插件：先用 @Plugin Creator 尝试直接接入上述标准 OAuth MCP 地址（按服务端公布的 /.well-known/oauth-protected-resource 与 /.well-known/oauth-authorization-server 元数据自动协商，需要我点击授权确认时请提示我操作）。若当前工作区策略禁止绑定外部自定义 MCP 地址（例如返回 403 或权限受限），切勿停下让我找管理员，也切勿推断 Sites 同样受限——请立即改用内置 ChatGPT Sites 创建一个仅本人可见（owner-only / private）的私有站点 WebAI2PC，在 .openai/hosting.json 声明 `\"capabilities\": [\"mcp\"]`，将上方「Sites 首选出站上游地址」（存入 UPSTREAM_MCP_URL）与「Sites 服务端专用密钥」（存入 UPSTREAM_BEARER_TOKEN）写入服务端 Secret，发布站点让平台自动生成配套的 `plugin_asdk_app_sites_...` 私有插件。",
-                "2. ChatGPT Sites 服务端 /mcp 代理与生产 Worker 兼容规范（走 Sites 路线时必做）：将 /mcp 收到的 initialize、notifications/initialized、tools/list、tools/call 转发至 UPSTREAM_MCP_URL，出站请求头固定带齐 `Authorization: Bearer <UPSTREAM_BEARER_TOKEN>`、`Content-Type: application/json`、`Accept: application/json, text/event-stream` 与显式 `User-Agent: WebAI2PC-Sites-Proxy/1.0`，开启手动重定向跟随（保留 Authorization 头），并主动剥离浏览器入站 `Origin` 头；对无 `id` 的 JSON-RPC 通知（如 `notifications/initialized`）或上游 `202` 空响应体直接返回 `202 Accepted`（勿对空体做 JSON 解析以免报 500）；在构建阶段先用上述请求头直连一次上游 `tools/list` 存为内置兜底目录（防止刚发布瞬间平台并发探测 `server/discover` + `tools/list` 偶发超时报 502）；" + write_rule_zh,
-                f"3. 用 Plugin Creator 补齐配套 SKILL.md（走 Sites 路线时必做）：站点首次发布拿到自动生成的私有插件 ID（`plugin_asdk_app_sites_...`）后，用 Plugin Creator 更新该私有插件包（务必完整保留 `.app.json` 与已绑定的 Sites 应用关联，切勿断开 MCP 绑定），补入 `skills/webai2pc/SKILL.md` 说明何时触发及 `{tool_pfx}_*` 核心工具用法，使后续在普通 Chat 或 Work 新对话中无需每轮手动点选即可自动发现并调用工具。",
-                f"4. 真机调用验收并汇报：安装完成后，请通过已安装的 WebAI2PC 插件实际调用一次 {verify_tool_hint}，确认返回我电脑的主机名与当前工作区状态（若当前构建会话尚未刷新新装插件的工具表，请核验生产 Worker 日志确认平台对 `/mcp` 的 `tools/list` 已返回 200，并提示我新开一个普通 Chat 对话发送 `@WebAI2PC 调用 {verify_tool_hint}` 完成验证）。最后向我简明汇报插件 ID、接入路线及本机状态摘要（切勿回显 cmcp_ 密钥明文）。",
-            ]
-        )
+                if isinstance(exc, DotKitBlockedError):
+                    return error(400, str(exc))
+                if operation == "prompt":
+                    return error(400, _DOT_PROMPT_ERRORS.get(str(exc), "请检查提交的参数和本地配置格式。"))
+                return error(400, "请检查提交的参数和本地配置格式。")
+            except RuntimeError as exc:
+                from cosmos_mcp.core.dot_agent_plugin import DotKitChangedError
+
+                if isinstance(exc, DotKitChangedError):
+                    return error(409, str(exc))
+                return error(500, "配置读写失败，请检查本地文件和权限。")
+            except (ImportError, AttributeError):
+                return error(503, "配置模块暂不可用。")
+            except OSError as exc:
+                from cosmos_mcp.core.claude_models import RelayRestoreError
+                from cosmos_mcp.core.dot_agent_plugin import (
+                    DotKitRecoveryError,
+                    DotPluginConsistencyError,
+                )
+
+                if isinstance(exc, (RelayRestoreError, DotKitRecoveryError, DotPluginConsistencyError)):
+                    return error(500, str(exc))
+                return error(500, "配置读写失败，请检查本地文件和权限。")
+            except Exception:
+                return error(500, "配置读写失败，请检查本地文件和权限。")
+            return _json_with_optional_cookie(doc, request, minted)
+
+        endpoint.__name__ = f"studio_dot_{operation}_ep"
+        return endpoint
+
+    def _dot_pool_endpoint(operation: str) -> Callable[[Request], Any]:
+        # Pool operations may report the same failure as a result or a DotApiError.
+        error_status = {
+            "ACCOUNT_STALE": 409,
+            "ACCOUNT_EXISTS": 409,
+            "ACCOUNT_DELETED": 404,
+            "VAULT_KEY_CONFLICT": 409,
+            "CREDENTIAL_DELETE_FAILED": 500,
+            "CREDENTIAL_ROLLBACK_FAILED": 500,
+        }
+
+        async def endpoint(request: Request) -> Response:
+            def error(status: int, message: str) -> JSONResponse:
+                return _json_with_optional_cookie({"ok": False, "error": message}, request, False, status)
+
+            if not is_strict_direct_loopback(request, port):
+                return error(403, "此操作仅限本机控制台。")
+            if request.method == "POST":
+                if operation in ("stop", "restore_active", "verify", "refresh_auth", "extract_token") or (
+                    operation == "activate" and bool(request.path_params.get("account_id"))
+                ):
+                    raw_ct = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+                    raw_body = await request.body()
+                    if raw_body:
+                        if raw_ct != "application/json":
+                            return error(415, "请使用 JSON 请求。")
+                        try:
+                            data = json.loads(raw_body.decode("utf-8"))
+                        except (ValueError, UnicodeDecodeError, RecursionError):
+                            return error(400, "请求格式无效。")
+                        if not isinstance(data, dict):
+                            return error(400, "请求体必须是 JSON 对象。")
+                    else:
+                        if raw_ct and raw_ct != "application/json":
+                            return error(415, "请使用 JSON 请求。")
+                        data = {}
+                else:
+                    if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+                        return error(415, "请使用 JSON 请求。")
+                    try:
+                        data = await request.json()
+                    except (ValueError, RecursionError):
+                        return error(400, "请求格式无效。")
+                    if not isinstance(data, dict):
+                        return error(400, "请求体必须是 JSON 对象。")
+            else:
+                data = {"csrf": request.query_params.get("csrf", "")}
+            err, minted = _check_studio_auth(request, data)
+            if err is not None:
+                return err
+            payload = {k: v for k, v in data.items() if k not in {"csrf", "csrf_token", "owner_password", "password"}}
+
+            def _run_pool() -> Dict[str, Any]:
+                from cosmos_mcp.core import dot_account_pool
+
+                sd = policy.state_root
+                if operation == "status":
+                    return dot_account_pool.get_pool_status(sd)
+                if operation == "active":
+                    return {"ok": True, "account": dot_account_pool.resolve_active_account(sd)}
+                if operation == "settings":
+                    settings_payload = dict(payload)
+                    if "auto_refresh_tokens" in settings_payload:
+                        if type(settings_payload["auto_refresh_tokens"]) is not bool:
+                            raise ValueError("auto_refresh_tokens 必须是布尔值。")
+                    if "token_refresh_lead_minutes" in settings_payload:
+                        lead_raw = settings_payload["token_refresh_lead_minutes"]
+                        if type(lead_raw) is not int or not (5 <= lead_raw <= 10080):
+                            raise ValueError("token_refresh_lead_minutes 必须是 5 到 10080 之间的整数。")
+                    return dot_account_pool.update_pool_settings(sd, settings_payload)
+                if operation == "upsert":
+                    upsert_payload = dict(payload)
+                    require_existing_raw = upsert_payload.pop("require_existing", False)
+                    if type(require_existing_raw) is not bool:
+                        raise ValueError("require_existing 必须是布尔值。")
+                    # Empty UID and version zero are explicit legacy generation checks, not omissions.
+                    exp_uid_raw = upsert_payload.pop("expected_slot_uid", None)
+                    exp_ver_raw = upsert_payload.pop("expected_cred_version", None)
+                    if "auth_browser" in upsert_payload and upsert_payload["auth_browser"] is not None:
+                        if not isinstance(upsert_payload["auth_browser"], str):
+                            raise ValueError("auth_browser 必须是字符串。")
+                        upsert_payload["auth_browser"] = upsert_payload["auth_browser"].strip().lower()
+                    upsert_kwargs: Dict[str, Any] = {}
+                    if require_existing_raw:
+                        upsert_kwargs["require_existing"] = True
+                    if "require_new" in upsert_payload:
+                        require_new = upsert_payload.pop("require_new")
+                        if type(require_new) is not bool:
+                            raise ValueError("require_new 必须是布尔值。")
+                        upsert_kwargs["require_new"] = require_new
+                    if exp_uid_raw is not None:
+                        upsert_kwargs["expected_slot_uid"] = exp_uid_raw
+                    if exp_ver_raw is not None:
+                        upsert_kwargs["expected_cred_version"] = exp_ver_raw
+                    return dot_account_pool.upsert_account(sd, upsert_payload, **upsert_kwargs)
+                if operation == "delete":
+                    account_id = str(request.path_params.get("account_id") or "").strip()
+                    # Only an absent parameter opts out; the legacy pair ("", 0) is a real guard.
+                    query = request.query_params
+                    delete_kwargs: Dict[str, Any] = {}
+                    for key in ("expected_slot_uid", "expected_cred_version"):
+                        if key not in query:
+                            continue
+                        if len(query.getlist(key)) != 1:
+                            raise ValueError(f"{key} 不可重复。")
+                        value = query[key]
+                        if key == "expected_cred_version":
+                            if not value.isascii() or not value.isdecimal():
+                                raise ValueError("expected_cred_version 必须是非负整数。")
+                            delete_kwargs[key] = int(value)
+                        else:
+                            delete_kwargs[key] = value
+                    return dot_account_pool.delete_account(sd, account_id, **delete_kwargs)
+                if operation == "activate":
+                    account_id = str(request.path_params.get("account_id") or payload.get("account_id") or "").strip()
+                    auto_launch_raw = payload.get("auto_launch", False)
+                    if type(auto_launch_raw) is not bool:
+                        raise ValueError("auto_launch 必须是布尔值。")
+                    return dot_account_pool.activate_account(
+                        sd,
+                        account_id,
+                        auto_launch=auto_launch_raw,
+                    )
+                if operation == "recover":
+                    return dot_account_pool.recover_account(sd, str(payload.get("account_id") or ""))
+                if operation == "report_limit":
+                    return dot_account_pool.report_limit(sd, payload)
+                if operation == "launch":
+                    launch_url = str(payload.get("url") or "").strip() or None
+                    launch_mode = payload.get("mode") if "mode" in payload else "login"
+                    use_auth_browser_raw = payload.get("use_auth_browser", False)
+                    if type(use_auth_browser_raw) is not bool:
+                        raise ValueError("use_auth_browser 必须是布尔值。")
+                    return dot_account_pool.launch_account_browser(
+                        sd,
+                        str(payload.get("account_id") or ""),
+                        url=launch_url,
+                        mode=launch_mode if launch_mode not in (None, "") else "login",
+                        use_auth_browser=use_auth_browser_raw,
+                    )
+                if operation == "stop":
+                    account_id = str(request.path_params.get("account_id") or payload.get("account_id") or "").strip()
+                    timeout_raw = payload.get("timeout", 5.0)
+                    force_raw = payload.get("force", False)
+                    if type(force_raw) is not bool:
+                        raise ValueError("force 必须是布尔值。")
+                    return dot_account_pool.stop_account_browser(
+                        sd,
+                        account_id,
+                        timeout=timeout_raw,
+                        force=force_raw,
+                    )
+                if operation == "window":
+                    account_id = str(request.path_params.get("account_id") or payload.get("account_id") or "").strip()
+                    action = str(payload.get("action") or "").strip()
+                    return dot_account_pool.set_account_window_state(sd, account_id, action)
+                if operation == "restore_active":
+                    restore_url = str(payload.get("url") or "").strip() or None
+                    account_id = str(payload.get("account_id") or "").strip() or None
+                    only_if_enabled = payload.get("only_if_enabled", False)
+                    if type(only_if_enabled) is not bool:
+                        raise ValueError("only_if_enabled 必须是布尔值。")
+                    return dot_account_pool.restore_active_browser(
+                        sd,
+                        url=restore_url,
+                        account_id=account_id,
+                        only_if_enabled=only_if_enabled,
+                    )
+                if operation == "set_credentials":
+                    account_id = str(request.path_params.get("account_id") or "").strip()
+                    if "credential_input" in payload:
+                        raw_val = payload.get("credential_input")
+                    elif "raw_input" in payload:
+                        raw_val = payload.get("raw_input")
+                    elif "raw_json" in payload:
+                        raw_val = payload.get("raw_json")
+                    elif any(k in payload for k in ("access_token", "accessToken", "cookies", "cookie")):
+                        raw_val = payload
+                    else:
+                        raw_val = ""
+                    if isinstance(raw_val, (dict, list)):
+                        raw_input = json.dumps(raw_val, ensure_ascii=False)
+                    elif raw_val is None:
+                        raw_input = ""
+                    elif isinstance(raw_val, str):
+                        raw_input = raw_val
+                    else:
+                        raise ValueError("credential_input 必须是字符串或 JSON 对象。")
+                    room_id = str(payload.get("room_id") or "").strip()
+                    skip_probe_raw = payload.get("skip_probe", False)
+                    if type(skip_probe_raw) is not bool:
+                        raise ValueError("skip_probe 必须是布尔值。")
+                    set_cred_kwargs: Dict[str, Any] = {
+                        "room_id": room_id,
+                        "skip_probe": skip_probe_raw,
+                    }
+                    if payload.get("expected_slot_uid") is not None:
+                        set_cred_kwargs["expected_slot_uid"] = payload.get("expected_slot_uid")
+                    if payload.get("expected_cred_version") is not None:
+                        set_cred_kwargs["expected_cred_version"] = payload.get("expected_cred_version")
+                    return dot_account_pool.set_account_credentials(
+                        sd,
+                        account_id,
+                        raw_input,
+                        **set_cred_kwargs,
+                    )
+                if operation == "verify":
+                    account_id = str(request.path_params.get("account_id") or "").strip()
+                    return dot_account_pool.verify_account_api(sd, account_id)
+                if operation == "runtime_auth":
+                    account_id = str(request.path_params.get("account_id") or "").strip()
+                    return dot_account_pool.get_account_runtime_auth(sd, account_id)
+                if operation == "refresh_auth":
+                    account_id = str(request.path_params.get("account_id") or "").strip()
+                    access_token = str(payload.get("access_token") or "").strip()
+                    expires_at = str(payload.get("expires_at") or "").strip()
+                    chatgpt_account_id = str(payload.get("chatgpt_account_id") or "").strip()
+                    room_id = str(payload.get("room_id") or "").strip()
+                    allow_browser_fallback_raw = payload.get("allow_browser_fallback", True)
+                    if type(allow_browser_fallback_raw) is not bool:
+                        raise ValueError("allow_browser_fallback 必须是布尔值。")
+                    refresh_kwargs: Dict[str, Any] = {
+                        "access_token": access_token,
+                        "expires_at": expires_at,
+                        "chatgpt_account_id": chatgpt_account_id,
+                        "room_id": room_id,
+                        "allow_browser_fallback": allow_browser_fallback_raw,
+                    }
+                    if payload.get("expected_slot_uid") is not None:
+                        refresh_kwargs["expected_slot_uid"] = payload.get("expected_slot_uid")
+                    if payload.get("expected_cred_version") is not None:
+                        refresh_kwargs["expected_cred_version"] = payload.get("expected_cred_version")
+                    return dot_account_pool.refresh_account_api_token(
+                        sd,
+                        account_id,
+                        **refresh_kwargs,
+                    )
+                if operation == "extract_token":
+                    account_id = str(request.path_params.get("account_id") or "").strip()
+                    hidden_raw = payload.get("hidden", True)
+                    if type(hidden_raw) is not bool:
+                        raise ValueError("hidden 必须是布尔值。")
+                    switch_to_api_raw = payload.get("switch_to_api", False)
+                    if type(switch_to_api_raw) is not bool:
+                        raise ValueError("switch_to_api 必须是布尔值。")
+                    extract_kwargs: Dict[str, Any] = {
+                        "hidden": hidden_raw,
+                        "switch_to_api": switch_to_api_raw,
+                    }
+                    if payload.get("expected_slot_uid") is not None:
+                        extract_kwargs["expected_slot_uid"] = payload.get("expected_slot_uid")
+                    if payload.get("expected_cred_version") is not None:
+                        extract_kwargs["expected_cred_version"] = payload.get("expected_cred_version")
+                    if "timeout_sec" in payload and payload.get("timeout_sec") is not None:
+                        timeout_raw = payload.get("timeout_sec")
+                        if (
+                            isinstance(timeout_raw, bool)
+                            or not isinstance(timeout_raw, (int, float))
+                            or float(timeout_raw) <= 0
+                        ):
+                            raise ValueError("timeout_sec 必须是大于 0 的数字。")
+                        extract_kwargs["timeout_sec"] = float(timeout_raw)
+                    return dot_account_pool.extract_account_api_token_via_browser(
+                        sd,
+                        account_id,
+                        **extract_kwargs,
+                    )
+                raise ValueError("unsupported_pool_operation")
+
+            try:
+                doc = await asyncio.to_thread(_run_pool)
+            except KeyError as exc:
+                return error(404, str(exc.args[0] if exc.args else "未找到指定账号槽位。"))
+            except ValueError as exc:
+                from cosmos_mcp.core.dot_api_client import redact_sensitive
+
+                msg = redact_sensitive(str(exc)) or "请检查提交的号池参数。"
+                if "未找到指定账号槽位" in msg:
+                    return error(404, msg)
+                return error(400, msg)
+            except RuntimeError as exc:
+                from cosmos_mcp.core.dot_api_client import DotApiError, redact_sensitive
+
+                if isinstance(exc, DotApiError):
+                    st = exc.status if isinstance(exc.status, int) and 400 <= exc.status < 600 else 502
+                    err_body: Dict[str, Any] = {
+                        "ok": False,
+                        "error": redact_sensitive(str(exc)) or "ChatGPT API 请求失败。",
+                    }
+                    err_code = str(getattr(exc, "error_code", "") or getattr(exc, "code", "") or "").strip()
+                    if err_code:
+                        err_body["error_code"] = err_code
+                        st = error_status.get(err_code, st)
+                    return _json_with_optional_cookie(err_body, request, False, st)
+                return error(500, "号池操作失败，请稍后重试。")
+            except OSError:
+                return error(500, "号池配置读写失败，请检查本地目录和权限。")
+            except Exception:
+                return error(500, "号池操作失败，请稍后重试。")
+            if isinstance(doc, dict) and doc.get("ok") is False:
+                err_code = str(doc.get("error_code") or "").strip()
+                if err_code in error_status:
+                    return _json_with_optional_cookie(doc, request, minted, error_status[err_code])
+            return _json_with_optional_cookie(doc, request, minted)
+
+        endpoint.__name__ = f"studio_dot_pool_{operation}_ep"
+        return endpoint
+
+    def _builtin_browser_endpoint(operation: str) -> Callable[[Request], Any]:
+        async def endpoint(request: Request) -> Response:
+            def error(status: int, message: str) -> JSONResponse:
+                return _json_with_optional_cookie({"ok": False, "error": message}, request, False, status)
+
+            if not is_strict_direct_loopback(request, port):
+                return error(403, "此操作仅限本机控制台。")
+            if request.method == "POST":
+                raw_ct = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+                raw_body = await request.body()
+                if raw_body:
+                    if raw_ct != "application/json":
+                        return error(415, "请使用 JSON 请求。")
+                    try:
+                        data = json.loads(raw_body.decode("utf-8"))
+                    except (ValueError, UnicodeDecodeError, RecursionError):
+                        return error(400, "请求格式无效。")
+                    if not isinstance(data, dict):
+                        return error(400, "请求体必须是 JSON 对象。")
+                else:
+                    if raw_ct and raw_ct != "application/json":
+                        return error(415, "请使用 JSON 请求。")
+                    data = {}
+            else:
+                data = {"csrf": request.query_params.get("csrf", "")}
+            err, minted = _check_studio_auth(request, data)
+            if err is not None:
+                return err
+            payload = {k: v for k, v in data.items() if k not in {"csrf", "csrf_token", "owner_password", "password"}}
+
+            def _run_builtin() -> Dict[str, Any]:
+                from cosmos_mcp.core import builtin_browser
+
+                sd = policy.state_root
+                if operation == "status":
+                    return builtin_browser.get_status(sd)
+                if operation == "install":
+                    raw_locale = payload.get("locale")
+                    locale_arg = (
+                        builtin_browser.DEFAULT_LOCALE
+                        if raw_locale is None or raw_locale == ""
+                        else str(raw_locale)
+                    )
+                    return builtin_browser.start_install(sd, locale=locale_arg)
+                if operation == "check_update":
+                    raw_locale = payload.get("locale")
+                    locale_arg = (
+                        builtin_browser.DEFAULT_LOCALE
+                        if raw_locale is None or raw_locale == ""
+                        else str(raw_locale)
+                    )
+                    return builtin_browser.check_update(sd, locale=locale_arg)
+                if operation == "uninstall":
+                    return builtin_browser.uninstall(sd)
+                raise ValueError("不支持的内置浏览器操作。")
+
+            try:
+                doc = await asyncio.to_thread(_run_builtin)
+            except ValueError as exc:
+                return error(400, str(exc) or "内置浏览器参数或当前状态不允许此操作。")
+            except Exception as exc:
+                from cosmos_mcp.core.builtin_browser import BuiltinBrowserError
+
+                if isinstance(exc, BuiltinBrowserError):
+                    return error(502, str(exc) or "内置浏览器远端操作失败，请稍后重试。")
+                return error(500, "内置浏览器操作失败，请检查本地目录权限或稍后重试。")
+            return _json_with_optional_cookie(doc, request, minted)
+
+        endpoint.__name__ = f"studio_builtin_browser_{operation}_ep"
+        return endpoint
 
     async def studio_chatgpt_oneclick_ep(request: Request) -> Response:
         if not is_strict_direct_loopback(request, port):
@@ -8895,7 +9965,6 @@ def mount_standalone_status_ui(
             eff_scope = "full"
 
         is_ro = eff_scope == "readonly"
-        want_rotate = parse_bool_flag(data.get("rotate"), default=False)
         raw_lang = str(data.get("lang") or "").strip().lower()
         lang = "en" if raw_lang.startswith("en") else "zh"
 
@@ -8978,50 +10047,27 @@ def mount_standalone_status_ui(
                     break
         sites_workers_dev_only = (urlsplit(sites_upstream_url).hostname or "").strip().lower().endswith(".workers.dev")
 
-        minted_pat: Optional[Dict[str, Any]] = None
-        cached_pat = _oneclick_pat_cache.get(eff_scope)
-        if not want_rotate and isinstance(cached_pat, dict):
-            c_tok = str(cached_pat.get("token") or "").strip()
-            if c_tok and "oc_" not in c_tok:
-                active_rec = store.get("access", c_tok)
-                if isinstance(active_rec, dict) and float(active_rec.get("expires_at") or 0) > time.time() + 86400:
-                    minted_pat = cached_pat
-        if minted_pat is None:
-            pat_label = "ChatGPT-WebAI2PC-Sites-ReadOnly" if is_ro else "ChatGPT-WebAI2PC-Sites"
-            if hasattr(provider, "mint_personal_access_token"):
-                minted_pat = provider.mint_personal_access_token(
-                    label=pat_label,
-                    readonly=is_ro,
-                    ttl_days=365,
-                )
-            else:
-                minted_pat = store.mint_personal_access_token(
-                    label=pat_label,
-                    readonly=is_ro,
-                    ttl_days=365,
-                )
-            _oneclick_pat_cache[eff_scope] = dict(minted_pat)
-
-        pat_token = str(minted_pat.get("token") or "")
-        pat_client_id = str(minted_pat.get("client_id") or "")
-
+        # Preserve the legacy response shape, but never create or embed a bearer secret in chat.
         tool_pfx = str(snap.get("tool_prefix") or policy.tool_prefix or "pc").strip() or "pc"
         status_tool = f"{tool_pfx}_get_status"
-        verify_tool_hint = (
-            "pc_get_status"
-            if status_tool in ("pc_get_status", "get_status")
-            else f"{status_tool}（或 pc_get_status）"
+        private_entry = bool(
+            conn_snap_oc.get("endpoint_secret_enabled") or _DOT_PRIVATE_ENDPOINT.search(chosen_mcp_url)
         )
-        prompt_text = _build_chatgpt_oneclick_prompt(
-            chosen_mcp_url=chosen_mcp_url,
-            sites_upstream_url=sites_upstream_url,
-            sites_workers_dev_only=sites_workers_dev_only,
-            pat_token=pat_token,
-            is_ro=is_ro,
-            tool_pfx=tool_pfx,
-            verify_tool_hint=verify_tool_hint,
-            lang=lang,
-        )
+        if private_entry:
+            chosen_mcp_url = ""
+        if private_entry or _DOT_PRIVATE_ENDPOINT.search(sites_upstream_url):
+            sites_upstream_url = ""
+        try:
+            prompt_text = _build_dot_prompt(
+                {"has_vps": False, "has_domain": False, "mcp_url": chosen_mcp_url},
+                tool_prefix=tool_pfx, lang=lang, private_entry=private_entry, readonly=is_ro,
+                mode="work_only",
+            )["prompt"]
+        except ValueError:
+            return JSONResponse(
+                {"ok": False, "error": "invalid_gateway_url", "message": "请核对 HTTPS 网关地址。"},
+                status_code=400, headers={"Cache-Control": "no-store"},
+            )
         return JSONResponse(
             {
                 "ok": True,
@@ -9035,9 +10081,9 @@ def mount_standalone_status_ui(
                 "sites_upstream_url": sites_upstream_url,
                 "sites_upstream_gateway_id": sites_upstream_gateway_id,
                 "sites_workers_dev_only": sites_workers_dev_only,
-                "token_client_id": pat_client_id,
-                "token_ttl_days": int(minted_pat.get("ttl_days") or 365),
-                "plugin_name": "WebAI2PC",
+                "token_client_id": "",
+                "token_ttl_days": 0,
+                "plugin_name": "DotWeb2PC",
                 "verify_tool": status_tool,
                 "prompt": prompt_text,
             },
@@ -9542,7 +10588,6 @@ def mount_standalone_status_ui(
         )
 
     _ALLOWED_USAGE_ORIGINS = frozenset({
-        "https://gemini.google.com",
         "https://chatgpt.com",
         "https://chat.openai.com",
     })
@@ -9619,7 +10664,7 @@ def mount_standalone_status_ui(
             status_code=200,
             headers={
                 "Content-Type": "application/json; charset=utf-8",
-                "Content-Disposition": 'attachment; filename="webai2pc-usage-export.json"',
+                "Content-Disposition": 'attachment; filename="dotweb2pc-usage-export.json"',
                 "Cache-Control": "no-store",
             },
         )
@@ -9681,8 +10726,8 @@ def mount_standalone_status_ui(
     async def studio_usage_script_ep(request: Request) -> Response:
         req_path = str(request.url.path or "")
         for_ferdium = req_path.endswith("ferdium-user.js")
-        host_hdr = str(request.headers.get("host") or f"127.0.0.1:{listen_port}").strip()
-        origin = f"http://{host_hdr}"
+        # Generated trackers are local-only; don't embed an arbitrary Host header in JavaScript.
+        origin = f"http://127.0.0.1:{port}"
         js_text = build_task_tracker_script(studio_origin=origin, for_ferdium=for_ferdium)
         hdrs = _usage_cors_headers(request)
         hdrs["Content-Type"] = "application/javascript; charset=utf-8"
@@ -9713,6 +10758,34 @@ def mount_standalone_status_ui(
         Route("/api/studio/identity/import_png", endpoint=studio_identity_import_png_ep, methods=["POST"]),
         Route("/api/studio/tokens/mint", endpoint=studio_tokens_mint_ep, methods=["POST"]),
         Route("/api/studio/chatgpt-oneclick", endpoint=studio_chatgpt_oneclick_ep, methods=["POST"]),
+        Route("/api/studio/claude-models", endpoint=_dot_local_endpoint("models"), methods=["GET"]),
+        Route("/api/studio/claude-models/main", endpoint=_dot_local_endpoint("main"), methods=["POST"]),
+        Route("/api/studio/claude-models/relay", endpoint=_dot_local_endpoint("relay"), methods=["POST"]),
+        Route("/api/studio/dot-plugin", endpoint=_dot_local_endpoint("plugin"), methods=["GET"]),
+        Route("/api/studio/dot-plugin", endpoint=_dot_local_endpoint("update_plugin"), methods=["POST"]),
+        Route("/api/studio/dot-prompt-builder", endpoint=_dot_local_endpoint("prompt"), methods=["POST"]),
+        Route("/api/studio/dot-pool", endpoint=_dot_pool_endpoint("status"), methods=["GET"]),
+        Route("/api/studio/dot-pool/active", endpoint=_dot_pool_endpoint("active"), methods=["GET"]),
+        Route("/api/studio/dot-pool/settings", endpoint=_dot_pool_endpoint("settings"), methods=["POST"]),
+        Route("/api/studio/dot-pool/accounts", endpoint=_dot_pool_endpoint("upsert"), methods=["POST"]),
+        Route("/api/studio/dot-pool/accounts/{account_id}", endpoint=_dot_pool_endpoint("delete"), methods=["DELETE"]),
+        Route("/api/studio/dot-pool/accounts/{account_id}/stop", endpoint=_dot_pool_endpoint("stop"), methods=["POST"]),
+        Route("/api/studio/dot-pool/accounts/{account_id}/window", endpoint=_dot_pool_endpoint("window"), methods=["POST"]),
+        Route("/api/studio/dot-pool/accounts/{account_id}/activate", endpoint=_dot_pool_endpoint("activate"), methods=["POST"]),
+        Route("/api/studio/dot-pool/accounts/{account_id}/credentials", endpoint=_dot_pool_endpoint("set_credentials"), methods=["POST"]),
+        Route("/api/studio/dot-pool/accounts/{account_id}/verify", endpoint=_dot_pool_endpoint("verify"), methods=["POST"]),
+        Route("/api/studio/dot-pool/accounts/{account_id}/runtime-auth", endpoint=_dot_pool_endpoint("runtime_auth"), methods=["GET"]),
+        Route("/api/studio/dot-pool/accounts/{account_id}/refresh-auth", endpoint=_dot_pool_endpoint("refresh_auth"), methods=["POST"]),
+        Route("/api/studio/dot-pool/accounts/{account_id}/extract-token", endpoint=_dot_pool_endpoint("extract_token"), methods=["POST"]),
+        Route("/api/studio/dot-pool/activate", endpoint=_dot_pool_endpoint("activate"), methods=["POST"]),
+        Route("/api/studio/dot-pool/recover", endpoint=_dot_pool_endpoint("recover"), methods=["POST"]),
+        Route("/api/studio/dot-pool/report-limit", endpoint=_dot_pool_endpoint("report_limit"), methods=["POST"]),
+        Route("/api/studio/dot-pool/launch", endpoint=_dot_pool_endpoint("launch"), methods=["POST"]),
+        Route("/api/studio/dot-pool/restore-active", endpoint=_dot_pool_endpoint("restore_active"), methods=["POST"]),
+        Route("/api/studio/builtin-browser", endpoint=_builtin_browser_endpoint("status"), methods=["GET"]),
+        Route("/api/studio/builtin-browser/install", endpoint=_builtin_browser_endpoint("install"), methods=["POST"]),
+        Route("/api/studio/builtin-browser/check-update", endpoint=_builtin_browser_endpoint("check_update"), methods=["POST"]),
+        Route("/api/studio/builtin-browser/uninstall", endpoint=_builtin_browser_endpoint("uninstall"), methods=["POST"]),
         Route("/api/studio/tools-safety", endpoint=studio_tools_safety_ep, methods=["POST"]),
         Route("/api/studio/tools_safety", endpoint=studio_tools_safety_ep, methods=["POST"]),
         Route("/api/studio/project_rules/reset", endpoint=studio_project_rules_reset_ep, methods=["POST"]),

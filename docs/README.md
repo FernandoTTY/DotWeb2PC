@@ -31,14 +31,10 @@
   <img alt="WebAI2PC 四道安全兜底护栏" src="../assets/readme/safety-light.svg#gh-light-mode-only" width="100%" />
 </p>
 
-## 4. 核心场景与同机授权界面
+## 4. 核心场景一览
 
 <p align="center">
-  <img src="../assets/readme/bento-grid.png" alt="WebAI2PC 核心场景一览" width="100%" />
-</p>
-
-<p align="center">
-  <img src="../assets/readme/studio-oauth-mobile.png" alt="WebAI2PC 同机 OAuth 2.1 授权页与手机端控制台" width="100%" />
+  <img src="../assets/readme/bento-grid.png" alt="DotWeb2PC 核心场景一览" width="100%" />
 </p>
 
 ## 5. 默认 16 项内置工具速查

@@ -2,7 +2,7 @@
 
 > 🌐 **Language:** 简体中文（当前） · [English](SECURITY_EN.md)
 
-本文档说明 Cosmos MCP `v1.2.2` 的身份鉴权机制、跨端点受众隔离、本地状态与凭据存储边界、文件快照恢复机制以及按需降级与容器沙盒隔离方式。
+本文档说明 **DotWeb2PC**（基于 WebAI2PC / Cosmos MCP `v1.2.2` 分支演进，面向 ChatGPT Dot + Claude Code / Codex 子代理的本地桥接与多号池工具）的身份鉴权机制、跨端点受众隔离、本地状态与凭据存储边界（含多号池浏览器模式与 API 模式凭据保护）、文件快照恢复机制以及按需降级与容器沙盒隔离方式。
 
 ## 一、OAuth 2.1 鉴权与 RFC 8707 跨端点受众隔离
 
@@ -28,6 +28,10 @@
 ### 1. 状态目录与凭据保护
 - 默认状态根目录：Windows 为 `%LOCALAPPDATA%\CosmosMCP`，macOS 与 Linux 为 `~/.cosmos-mcp`（首次无配置启动默认将工作区设在 `~/CosmosWorkspace`，不会将软件解压目录本身设为工作区）。
 - `WorkspaceGuard` 路径守卫在所有安全模式下（含 `L4`）均拦截读取或修改 `<状态目录>/secrets`、`<状态目录>/state` 及系统核心受保护目录，并阻止通过符号链接或目录联接点越界访问工作区外文件。
+- **ChatGPT Dot 多号池凭据分层保护**：
+  - **浏览器模式**：为每个槽位保留独立隔离的浏览器 Profile 目录（由浏览器自身保留登录会话与 Cookie，**不存明文账号密码**；若导入外部/自定义浏览器 Profile 或使用 Safari 描述文件，对应数据仍位于用户本地浏览器目录内，删除槽位不会退出外部浏览器登录态）；
+  - **API 模式（Studio 号池）**：通过 `core/crypto_box.py` 加密存储 Access Token 及可选会话 Cookie（已安装 `cryptography` 时采用 `AES-256-GCM` v2，缺少该依赖时回退为标准库 Encrypt-then-MAC 认证加密，根密钥由 Windows DPAPI / macOS Keychain / POSIX `0600` 本地根密钥保护），同时在本地 JSON（`dot_account_pool.json`，POSIX 下请求 `0600` 权限，Windows 下访问权限取决于文件和目录的 ACL）中保存非敏感槽位元数据（`id`、标签、房间/Dot ID、过期时间等）；支持隐藏浏览器自动续期、在本地控制台**逐槽位删除**（凭据删除失败时报错并保留槽位）或通过 `cosmos-mcp uninstall --purge` 清理 Studio 状态目录；
+  - **独立 `dotctl` CLI 显式明文回退例外**：当本机 Studio 不可达时，`dotctl pool import` 默认不会静默降级为明文存储；仅在用户显式传入 `--allow-plaintext-local`（或设置 `DOTBOT_ALLOW_PLAINTEXT_LOCAL=1`）时，才会将未加密的 JSON 文件（`api-auth.json`）写入由 `DOTBOT_API_AUTH_FILE`、`DOTBOT_DATA_DIR` 或默认独立本地目录（如 `~/.local/share/dotbot/`）控制的路径。若该文件位于 Studio `<状态目录>` 之外，不会随 Studio 逐槽位删除或 `cosmos-mcp uninstall --purge` 自动清除，需用户手动删除。 这里的 `0600` 是 POSIX 系统上请求的文件权限位。Windows 上的实际访问权限由文件及父目录的 ACL 决定，请检查是否允许其他用户读取。
 
 ### 2. 写前自动快照与可恢复回收箱
 - **修改前快照**：`edit_file` 与 `write_file` 在覆盖或修改已有文件前，自动将原文件备份至历史快照库，并在临时文件通过语法预检后再原子替换目标文件，支持通过 `manage_files(action="undo")` 或面板一键回退。

@@ -36,9 +36,42 @@ EXCLUDED_DIR_NAMES: frozenset[str] = frozenset(
         "wheels",
         "python-embed",
         ".benchmarks",
+        ".interface-design",
+        ".audit_screenshots",
+        "secrets",
     }
 )
-EXCLUDED_SUFFIXES: Tuple[str, ...] = (".pyc", ".pyo", ".pyd", ".bak")
+EXCLUDED_FILENAMES: frozenset[str] = frozenset(
+    {
+        ".ds_store",
+        "api-auth.json",
+        "dot_account_pool.json",
+        "astra-guide.local.md",
+        "relay-local.md",
+    }
+)
+EXCLUDED_SUFFIXES: Tuple[str, ...] = (
+    ".pyc",
+    ".pyo",
+    ".pyd",
+    ".bak",
+    ".log",
+    ".sqlite",
+    ".sqlite3",
+    ".sqlite-wal",
+    ".sqlite-shm",
+    ".sqlite-journal",
+    ".sqlite3-wal",
+    ".sqlite3-shm",
+    ".sqlite3-journal",
+    ".db",
+    ".db-wal",
+    ".db-shm",
+    ".db-journal",
+    ".key",
+    ".pem",
+    ".local.md",
+)
 
 REQUIRED_ROOT_FILES: Tuple[str, ...] = (
     "LICENSE",
@@ -103,6 +136,14 @@ GENERATED_LAUNCHERS: Tuple[str, ...] = (
     "一键卸载_Cosmos_MCP.bat",
     "uninstall_cosmos_mcp.sh",
 )
+_EXECUTABLE_MANIFEST_PATHS: frozenset[str] = frozenset(
+    {
+        "src/cosmos_mcp/bundled/dot_agent/dotctl.py",
+        "src/cosmos_mcp/bundled/dot_agent/onmac",
+        "src/cosmos_mcp/bundled/dot_agent/onwin",
+    }
+)
+_VM_DMI_ALLOWLIST_REL_PATH = "src/cosmos_mcp/core/dot_account_pool.py"
 REQUIRED_EMBED_PACKAGES: Tuple[str, ...] = (
     "mcp",
     "uvicorn",
@@ -658,6 +699,22 @@ def _build_forbidden_archive_tokens(
     return tuple(tokens)
 
 
+def _strip_allowed_vm_dmi_lines(rel_arc: str, text: str) -> str:
+    """Exempt only the VM DMI vendor enumeration lines in `dot_account_pool.py` from local-username collision."""
+    if rel_arc.replace("\\", "/") != _VM_DMI_ALLOWLIST_REL_PATH:
+        return text
+    kept: List[str] = []
+    for ln in text.splitlines(keepends=True):
+        low = ln.lower()
+        stripped = low.strip()
+        if "vmware" in low and "virtualbox" in low and "qemu" in low:
+            continue
+        if stripped.startswith("#") and "virtual gpu" in low and "virgl" in low:
+            continue
+        kept.append(ln)
+    return "".join(kept)
+
+
 def scan_archive_entry_sensitive_bytes(
     data: bytes,
     forbidden_tokens: Sequence[str],
@@ -667,7 +724,10 @@ def scan_archive_entry_sensitive_bytes(
     """Scan raw archive entry bytes (including `.exe`/`.dll`/`.pyd` binaries) across ASCII/UTF-8 and UTF-16LE."""
     if not data:
         return []
-    low_arc = (arc_name or "").lower()
+    norm_arc = (arc_name or "").replace("\\", "/")
+    if norm_arc == _VM_DMI_ALLOWLIST_REL_PATH:
+        data = _strip_allowed_vm_dmi_lines(norm_arc, data.decode("utf-8", errors="replace")).encode("utf-8")
+    low_arc = norm_arc.lower()
     eff_tokens = list(forbidden_tokens)
     if (
         not low_arc
@@ -711,26 +771,31 @@ def render_quickstart_txt(version: str) -> bytes:
     at = chr(64)
     lines = [
         "====================================================================",
-        f" WebAI2PC (Cosmos MCP v{version}) — Windows 新手三步上手说明",
+        f" DotWeb2PC (Cosmos MCP v{version}) — ChatGPT Dot 本地桥接三步上手",
         "====================================================================",
         "",
         "第 ① 步：先解压压缩包",
         "  请右键本压缩包选择「全部解压缩」到本地任意文件夹（不要直接在压缩软件预览窗里双击）。",
         "",
-        "第 ② 步：双击启动本地控制台",
-        "  进入解压后的文件夹，双击运行「一键启动_Cosmos_MCP.bat」",
+        "第 ② 步：启动本地控制台",
+        "  进入解压后的文件夹，Windows 双击运行「一键启动_Cosmos_MCP.bat」",
         "  （macOS / Linux 用户请在终端运行 ./start_cosmos_mcp.sh）。",
         "  服务将在后台静默拉起，并自动在浏览器打开本地控制台 http://127.0.0.1:8096/ 。",
         "",
-        "第 ③ 步：复制网址或配置提示词接入网页版 Gemini / ChatGPT",
-        "  在本地控制台顶部选择目标网页宿主：",
-        "  - 网页版 Google Gemini（勿直接在浏览器地址栏打开 /mcp，请访问 https://gemini.google.com/customize/connectors 点 + Custom 粘贴到 MCP Server URL，授权后将 App actions 设为 Always allow）",
-        "  - 网页版 ChatGPT：",
-        f"    · 首次一键接入：网关就绪后在控制台点「复制一键配置提示词（发给 Work）」（个人 Plus/Pro 只读点「复制只读配置提示词（发给 Work）」），",
-        f"      粘贴发给新建的网页版 ChatGPT Work 对话，由 {at}Plugin Creator 优先按标准 OAuth 2.1 自动接入 /mcp（或 /mcp/readonly；",
-        "      若工作区限制外部 MCP 返回 403 则自动切换 ChatGPT Sites 私有插件兜底），并调用 pc_get_status 完成验证。",
-        f"    · 日常使用分工：装好后切回普通 Chat 模式输入 {at}你在连接器里填写的名称（例如 {at}WebAI2PC）改代码跑脚本（响应快且不扣 Work/Codex 额度），",
-        "      跨应用长程交付与定时任务用 Work 模式。",
+        "第 ③ 步：接入网页版 ChatGPT Dot 并同步 Claude Code / Codex 子代理套件",
+        "  1. 网页版 ChatGPT Dot 接入（请勿把 /mcp 地址直接粘贴到浏览器地址栏打开）：",
+        "     · 首次一键接入：在主控首页「一键配置 · 懒人向导」选择你的网络通道、模式与本地宿主（Claude Code / Codex），",
+        "       点击「生成并复制一键部署提示词」发给本地 Agent 执行，再在主控台多号池点「登录获取凭据」于内置浏览器中",
+        "       本人登录 ChatGPT、打开 Dot 页面并完成自定义 MCP 插件授权（个人 Plus/Pro 若受写权限限制可选 /mcp/readonly）；",
+        "       关闭浏览器后系统将自动提取 Access Token 切入直连 API 模式并支持到期前自动续期。",
+        f"     · 日常使用分工：装好后在普通 Chat / Dot 模式输入 {at}你在插件里填写的名称（例如 {at}DotWeb2PC）即可协作改代码跑脚本",
+        "       （不扣 Work/Codex 额度），跨应用长程交付与定时任务用 Work 模式。",
+        "  2. Claude Code / Codex 本地子代理与多号池：",
+        "     · 在本地控制台「设置 -> Dot 子代理插件」（#settings/claude-dot）一键同步 dotctl / ASTRA-GUIDE / onmac / onwin 套件，",
+        "       并在主控首页多号池中管理多个 ChatGPT Dot 账号（浏览器模式隔离本地 Profile，由浏览器自身保留会话与 Cookie、不存明文密码，外部 Profile 仍留于本地浏览器目录；",
+        "       API 模式通过 core/crypto_box.py（已装 cryptography 时用 AES-256-GCM，否则回退标准库 Encrypt-then-MAC，配合 DPAPI/Keychain/POSIX 0600 本地根密钥）",
+        "       加密保存令牌与可选 Cookie 并记录非敏感槽位元数据，支持逐槽位删除；独立 dotctl CLI 在 Studio 不可达时仅在显式传入 --allow-plaintext-local",
+        "       或设置 DOTBOT_ALLOW_PLAINTEXT_LOCAL=1 时才会将未加密 0600 JSON（api-auth.json）写入 DOTBOT_API_AUTH_FILE / DOTBOT_DATA_DIR，位于状态目录外时需手动删除）。",
         "",
         "连接通道加密鉴权、边缘终结与国内代理速查：",
         "  · 通道 1 默认首选系统内置 OpenSSH 免登录固定直连（--mode openssh，调用系统自带 ssh 出站 22 端口经 srv.us 中继，",
@@ -754,9 +819,9 @@ def render_quickstart_txt(version: str) -> bytes:
         "",
         "更多图文指引请打开控制面板右上角「实战教程」，或参阅 docs/ 目录下的分步说明。",
         "",
-        "想让 AI 手把手教你配置或升级 Cloudflare 固定网址？",
-        "  直接复制 README.md 里的『AI 陪配提示词』发给网页版 Gemini / ChatGPT，",
-        f"  或连上连接器后输入 {at}你在连接器里填写的名称（例如 {at}WebAI2PC 或 {at}Cosmos）直接说：帮我打开设置页教我怎么配 Cloudflare",
+        "想让本地 Agent 手把手帮你配置或升级固定网关？",
+        "  直接复制 README.md 里的「Agent 一键部署提示词」发给 Claude Code / Codex，",
+        f"  或在 ChatGPT Dot 连上插件后输入 {at}DotWeb2PC 直接说：帮我打开设置页教我怎么配固定网关",
         "",
     ]
     return "\r\n".join(lines).encode("utf-8")
@@ -804,12 +869,13 @@ def _is_excluded_rel_parts(parts: Sequence[str]) -> bool:
         if low.endswith(".egg-info"):
             return True
         if idx == len(parts) - 1:
-            if low == ".env" or (
-                low.startswith(".env.")
-                and low not in {".env.example", ".env.sample", ".env.template"}
-            ):
+            if low in EXCLUDED_FILENAMES:
+                return True
+            if low == ".env" or (low.startswith(".env.") and low != ".env.example"):
                 return True
             if any(low.endswith(sfx) for sfx in EXCLUDED_SUFFIXES):
+                return True
+            if ".sqlite-" in low or ".sqlite3-" in low or ".db-" in low:
                 return True
     return False
 
@@ -1243,7 +1309,12 @@ def build_release_zip(
     with zipfile.ZipFile(tmp_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
         _write_zip_entry(zf, QUICKSTART_TXT_NAME, quickstart_bytes, executable=False)
         for arc, fp in manifest:
-            _write_zip_entry(zf, arc, fp.read_bytes(), executable=arc.endswith(".sh"))
+            _write_zip_entry(
+                zf,
+                arc,
+                fp.read_bytes(),
+                executable=(arc.endswith(".sh") or arc in _EXECUTABLE_MANIFEST_PATHS),
+            )
         for gl_arc, gl_bytes, gl_exec in launcher_payloads:
             _write_zip_entry(zf, gl_arc, gl_bytes, executable=gl_exec)
         for arc, payload, is_exec in embed_entries:
@@ -1574,18 +1645,19 @@ def run_release_checks(
             and runtime_hostname.lower() in txt.lower()
         ):
             errors.append(f"Local machine hostname leaked in repo file `{rel_arc}`")
+        ident_scan_txt = _strip_allowed_vm_dmi_lines(rel_arc, txt)
+        ident_scan_low = ident_scan_txt.lower()
         if (
             runtime_username
             and len(runtime_username) >= 4
             and runtime_username.lower() not in generic_names
-            and runtime_username.lower() in txt.lower()
+            and runtime_username.lower() in ident_scan_low
         ):
             errors.append(f"Local OS username leaked in repo file `{rel_arc}`")
-        txt_low = txt.lower()
         folded_py_blobs = "\n".join(_extract_python_concat_strings(txt)).lower() if low_sfx == ".py" else ""
         for ident_tok in forbidden_identity_tokens:
             ident_low = ident_tok.lower()
-            if ident_low in txt_low or (folded_py_blobs and ident_low in folded_py_blobs):
+            if ident_low in ident_scan_low or (folded_py_blobs and ident_low in folded_py_blobs):
                 errors.append(f"Forbidden identity token leaked in repo file `{rel_arc}`")
                 break
         if scan_text_forbidden_identifier_hashes(txt) or (

@@ -452,7 +452,7 @@ def test_studio_dual_subchannels_endpoint_secret_debug_and_actions(tmp_path: Pat
     saved_sc = json.loads(cfg_p.read_text(encoding="utf-8-sig"))
     assert float(saved_sc["subchannel_reconnect_requested_at"]["srv_us"]) > 0.0
 
-    # 4) POST /api/studio/chatgpt-oneclick: no /c/oc_, prefers permanent OAuth URL, auto-selects non-workers.dev Sites upstream + revocable cmcp_ PAT
+    # 4) POST /api/studio/chatgpt-oneclick: no /c/oc_, no minted PAT or private /u/<ep_sec> URL in chat; OAuth 2.1 handoff only
     r_oc = client.post(
         "/api/studio/chatgpt-oneclick",
         json={"scope": "full", "csrf_token": csrf_tok},
@@ -462,18 +462,19 @@ def test_studio_dual_subchannels_endpoint_secret_debug_and_actions(tmp_path: Pat
     oc_body = r_oc.json()
     assert oc_body["ok"] is True
     assert oc_body["gateway_id"] == "workers_dev"
-    assert oc_body["mcp_url"] == f"https://my-perm-node.workers.dev/u/{ep_sec}/mcp"
+    assert oc_body["mcp_url"] == ""
+    assert oc_body["oneclick_url"] == ""
     assert oc_body["sites_upstream_gateway_id"] == "instant"
-    assert oc_body["sites_upstream_url"] == f"https://primary-fixed.srv.us/u/{ep_sec}/mcp"
+    assert oc_body["sites_upstream_url"] == ""
     assert oc_body["sites_workers_dev_only"] is False
-    assert str(oc_body.get("token_client_id") or "").startswith("pat_")
-    assert "/c/" not in oc_body["oneclick_url"]
-    assert "oc_" not in oc_body["oneclick_url"]
-    assert "ChatGPT Sites" in oc_body["prompt"]
-    assert "cmcp_" in oc_body["prompt"]
-    assert f"https://primary-fixed.srv.us/u/{ep_sec}/mcp" in oc_body["prompt"]
-    assert "skills/webai2pc/SKILL.md" in oc_body["prompt"]
-    assert "[@Plugin Creator](plugin://plugin-creator@openai-curated-remote?remotePluginId=plugin_connector_1p_e1a10c53223481918a42f1510ec46c1e)" in oc_body["prompt"]
+    assert oc_body.get("token_client_id") == ""
+    assert oc_body.get("token_ttl_days") == 0
+    assert "cmcp_" not in oc_body["prompt"]
+    assert ep_sec not in oc_body["prompt"]
+    assert "/u/" not in oc_body["prompt"]
+    assert "OAuth 2.1" in oc_body["prompt"]
+    assert "私密" in oc_body["prompt"]
+    assert "@Plugin Creator" in oc_body["prompt"]
 
 
 def test_c_token_mcp_path_disabled_by_default_stealth_404(tmp_path: Path) -> None:
