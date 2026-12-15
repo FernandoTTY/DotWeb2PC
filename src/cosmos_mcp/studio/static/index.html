@@ -1,8 +1,9 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="light" data-style-pack="warm-paper" data-ip-pack="orbit-turn" data-ip-pose="turn-right">
+<html lang="zh-CN" translate="no" data-theme="light" data-style-pack="warm-paper" data-ip-pack="orbit-turn" data-ip-pose="turn-right">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="google" content="notranslate">
   <meta name="studio-csrf" content="__STUDIO_CSRF__">
   <title>DotWeb2PC</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
@@ -592,6 +593,20 @@
             </div>
           </section>
         </div>
+
+        <!-- Centered Project Version & Update Info Bar -->
+        <footer class="wb-version-center lg-glass" id="wb-version-center" aria-label="版本与更新中心">
+          <div class="wb-version-center-main">
+            <span class="wb-version-brand">DotWeb2PC</span>
+            <span class="tab-count-pill" id="footer-version-badge">v__VERSION__</span>
+            <a class="wb-version-link" id="footer-github-link" href="https://github.com/FernandoTTY/DotWeb2PC" target="_blank" rel="noopener noreferrer">GitHub · FernandoTTY/DotWeb2PC</a>
+          </div>
+          <div class="wb-version-center-status" id="footer-update-status" role="status" aria-live="polite">服务启动时自动检查 GitHub 更新</div>
+          <div class="wb-version-center-actions">
+            <button type="button" class="btn btn-tonal btn-sm" id="footer-check-update-btn">检查更新</button>
+            <button type="button" class="btn btn-primary btn-sm" id="footer-apply-update-btn" style="display:none;">一键升级</button>
+          </div>
+        </footer>
 
         <details id="desktop-local-clients-fold" hidden style="display:none;" aria-hidden="true"></details>
       </div>
@@ -1237,9 +1252,10 @@
                 <div class="setting-row" style="flex-wrap:wrap;gap:10px;">
                   <div class="setting-row-text" style="flex:1 1 220px;">
                     <div class="setting-row-title">检查新版本与在线热升级</div>
-                    <div class="setting-row-sub" id="studio-update-sub">当前版本 v__VERSION__ · 支持保留公网隧道平滑升级</div>
+                    <div class="setting-row-sub" id="studio-update-sub">当前版本 v__VERSION__ · 更新源 GitHub (FernandoTTY/DotWeb2PC) · 启动与定期自动检查</div>
                   </div>
                   <div class="ws-actions">
+                    <a class="btn btn-ghost btn-sm" id="studio-update-repo-link" href="https://github.com/FernandoTTY/DotWeb2PC/releases" target="_blank" rel="noopener noreferrer">GitHub 发布页</a>
                     <button type="button" class="btn btn-tonal btn-sm" id="check-update-btn">检查更新</button>
                     <button type="button" class="btn btn-primary btn-sm" id="apply-update-btn" style="display:none;">一键升级</button>
                   </div>

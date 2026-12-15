@@ -77,7 +77,7 @@ from cosmos_mcp.launcher.daemon import (
     stop_daemon,
 )
 
-GITHUB_REPO_SLUG = "cosmosomo/WebAI2PC"
+GITHUB_REPO_SLUG = "FernandoTTY/DotWeb2PC"
 DEFAULT_GITHUB_API_BASE = "https://api.github.com"
 DEFAULT_GITHUB_WEB_BASE = "https://github.com"
 DEFAULT_GITHUB_RAW_BASE = "https://raw.githubusercontent.com"
@@ -214,6 +214,55 @@ def last_update_status_path(state_root: Path, prefix: str = "pc") -> Path:
     eff = _norm_prefix(prefix)
     name = f"last_update_status_{eff}.json" if eff != "pc" else "last_update_status.json"
     return Path(state_root).expanduser().resolve() / "state" / name
+
+
+def last_update_check_path(state_root: Path, prefix: str = "pc") -> Path:
+    eff = _norm_prefix(prefix)
+    name = f"last_update_check_{eff}.json" if eff != "pc" else "last_update_check.json"
+    return Path(state_root).expanduser().resolve() / "state" / name
+
+
+def read_last_update_check(state_root: Path, prefix: str = "pc") -> Dict[str, Any]:
+    chk_p = last_update_check_path(state_root, prefix=prefix)
+    if not chk_p.is_file():
+        return {}
+    with contextlib.suppress(Exception):
+        loaded = json.loads(chk_p.read_text(encoding="utf-8-sig"))
+        if isinstance(loaded, dict):
+            return loaded
+    return {}
+
+
+def write_last_update_check(
+    state_root: Path,
+    result: Dict[str, Any],
+    *,
+    prefix: str = "pc",
+    source: str = "manual",
+) -> Dict[str, Any]:
+    if not isinstance(result, dict):
+        return {}
+    snap: Dict[str, Any] = {
+        "ok": bool(result.get("ok")),
+        "checked_at": round(time.time(), 3),
+        "source": str(source or "manual"),
+        "repo": GITHUB_REPO_SLUG,
+        "repo_url": f"https://github.com/{GITHUB_REPO_SLUG}",
+        "channel": str(result.get("channel") or "release"),
+        "current_version": str(result.get("current_version") or ""),
+        "latest_version": str(result.get("latest_version") or ""),
+        "latest_commit": str(result.get("latest_commit") or ""),
+        "update_available": bool(result.get("update_available")),
+        "release_notes": str(result.get("release_notes") or "")[:4000],
+        "error_code": str(result.get("error_code") or ""),
+        "error": str(result.get("error") or ""),
+        "tunnel_impact": result.get("tunnel_impact") if isinstance(result.get("tunnel_impact"), dict) else {},
+    }
+    chk_p = last_update_check_path(state_root, prefix=prefix)
+    chk_p.parent.mkdir(parents=True, exist_ok=True)
+    with contextlib.suppress(Exception):
+        atomic_write_json(chk_p, snap)
+    return snap
 
 
 def compute_app_src_revision(src_cosmos_dir: Path) -> str:
@@ -1067,6 +1116,8 @@ def check_for_updates(
 
     return {
         "ok": True,
+        "repo": GITHUB_REPO_SLUG,
+        "repo_url": f"https://github.com/{GITHUB_REPO_SLUG}",
         "channel": eff_channel,
         "requested_channel": req_channel,
         "fallback_to_main": fallback_to_main,

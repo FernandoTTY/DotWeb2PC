@@ -126,6 +126,8 @@ from cosmos_mcp.studio.routes import StandaloneOAuthProvider, mount_standalone_s
 
 _DOT_TOKEN_AUTO_REFRESH_INITIAL_DELAY_SEC = 120.0
 _DOT_TOKEN_AUTO_REFRESH_INTERVAL_SEC = 1200.0
+_AUTO_UPDATE_CHECK_INITIAL_DELAY_SEC = 5.0
+_AUTO_UPDATE_CHECK_INTERVAL_SEC = 21600.0
 
 
 def _serialize_tool_result_for_rpc(raw_out: Any) -> Any:
@@ -1998,34 +2000,101 @@ def create_standalone_app(
 
         return asyncio.create_task(_loop(), name="dot-token-auto-refresh")
 
+    def _start_auto_update_check_task() -> Optional[asyncio.Task[None]]:
+        raw_flag = (os.environ.get("COSMOS_AUTO_UPDATE_CHECK") or "").strip().lower()
+        if raw_flag in ("0", "false", "off", "no"):
+            return None
+        if os.environ.get("PYTEST_CURRENT_TEST") and raw_flag not in ("1", "true", "on", "yes"):
+            return None
+
+        async def _loop() -> None:
+            lgr = logging.getLogger("cosmos_mcp.launcher.updater")
+
+            def _run_once(source_label: str) -> Optional[Dict[str, Any]]:
+                from cosmos_mcp.launcher import updater as _updater_mod
+
+                res = _updater_mod.check_for_updates(
+                    state_root,
+                    prefix=policy.eff_prefix,
+                    channel="release",
+                    timeout_sec=8.0,
+                )
+                return _updater_mod.write_last_update_check(
+                    state_root,
+                    res,
+                    prefix=policy.eff_prefix,
+                    source=source_label,
+                )
+
+            try:
+                delay = max(0.0, float(_AUTO_UPDATE_CHECK_INITIAL_DELAY_SEC))
+                if delay > 0:
+                    await asyncio.sleep(delay)
+                first_run = True
+                while True:
+                    source_label = "startup" if first_run else "periodic"
+                    first_run = False
+                    try:
+                        snap = await asyncio.to_thread(_run_once, source_label)
+                        if isinstance(snap, dict) and snap.get("ok"):
+                            if snap.get("update_available"):
+                                lgr.info(
+                                    "DotWeb2PC update available (%s check): v%s -> v%s (%s)",
+                                    source_label,
+                                    snap.get("current_version") or "",
+                                    snap.get("latest_version") or "",
+                                    snap.get("repo") or "",
+                                )
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception:
+                        lgr.warning("Auto update check failed; will retry on next interval", exc_info=True)
+                    raw_int = (os.environ.get("COSMOS_UPDATE_CHECK_INTERVAL_SEC") or "").strip()
+                    try:
+                        interval = float(raw_int) if raw_int else float(_AUTO_UPDATE_CHECK_INTERVAL_SEC)
+                    except ValueError:
+                        interval = float(_AUTO_UPDATE_CHECK_INTERVAL_SEC)
+                    await asyncio.sleep(max(60.0, interval))
+            except asyncio.CancelledError:
+                return
+
+        return asyncio.create_task(_loop(), name="dot-auto-update-check")
+
     _orig_lifespan = getattr(app.router, "lifespan_context", None)
 
     @contextlib.asynccontextmanager
     async def _standalone_lifespan(starlette_app: Starlette):
         token_refresh_task: Optional[asyncio.Task[None]] = None
+        update_check_task: Optional[asyncio.Task[None]] = None
+
+        async def _cancel_bg_tasks() -> None:
+            for bg_task in (token_refresh_task, update_check_task):
+                if bg_task is not None and not bg_task.done():
+                    bg_task.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await bg_task
+
         if _orig_lifespan is not None:
             async with _orig_lifespan(starlette_app) as lifespan_state:
                 starlette_app.state.dot_pool_restore_thread = _schedule_dot_pool_startup_restore()
                 token_refresh_task = _start_dot_token_auto_refresh_task()
+                update_check_task = _start_auto_update_check_task()
                 starlette_app.state.dot_token_auto_refresh_task = token_refresh_task
+                starlette_app.state.auto_update_check_task = update_check_task
                 try:
                     yield lifespan_state
                 finally:
-                    if token_refresh_task is not None and not token_refresh_task.done():
-                        token_refresh_task.cancel()
-                        with contextlib.suppress(asyncio.CancelledError):
-                            await token_refresh_task
+                    await _cancel_bg_tasks()
         else:
             starlette_app.state.dot_pool_restore_thread = _schedule_dot_pool_startup_restore()
             token_refresh_task = _start_dot_token_auto_refresh_task()
+            update_check_task = _start_auto_update_check_task()
             starlette_app.state.dot_token_auto_refresh_task = token_refresh_task
+            starlette_app.state.auto_update_check_task = update_check_task
             try:
                 yield
             finally:
-                if token_refresh_task is not None and not token_refresh_task.done():
-                    token_refresh_task.cancel()
-                    with contextlib.suppress(asyncio.CancelledError):
-                        await token_refresh_task
+                await _cancel_bg_tasks()
 
     app.router.lifespan_context = _standalone_lifespan
 

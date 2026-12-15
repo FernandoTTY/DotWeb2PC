@@ -2881,7 +2881,7 @@
         }
       }
     }
-    var els = root.querySelectorAll ? root.querySelectorAll("[placeholder],[title]") : [];
+    var els = root.querySelectorAll ? root.querySelectorAll("[placeholder],[title],optgroup[label]") : [];
     for (var i = 0; i < els.length; i++) {
       var el = els[i];
       if (shouldSkipElement(el)) continue;
@@ -2890,7 +2890,8 @@
         saved = {};
         origAttr.set(el, saved);
       }
-      ["placeholder", "title"].forEach(function (attr) {
+      var attrs = el.tagName === "OPTGROUP" ? ["placeholder", "title", "label"] : ["placeholder", "title"];
+      attrs.forEach(function (attr) {
         var val = el.getAttribute(attr);
         if (!val) return;
         if (lang === "en") {

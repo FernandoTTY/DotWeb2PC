@@ -4111,6 +4111,9 @@ def _build_studio_state_payload(
             loaded_u = json.loads(upd_p.read_text(encoding="utf-8-sig"))
             if isinstance(loaded_u, dict):
                 last_upd_status = loaded_u
+    last_upd_check: Dict[str, Any] = {}
+    with contextlib.suppress(Exception):
+        last_upd_check = _updater_mod.read_last_update_check(policy.state_root, prefix=policy.eff_prefix)
 
     return {
         "ok": True,
@@ -4151,6 +4154,9 @@ def _build_studio_state_payload(
         "mindboard_policy": mindboard_policy_val,
         "web_compat_mode": web_compat_mode,
         "last_update_status": last_upd_status,
+        "last_update_check": last_upd_check,
+        "update_repo": _updater_mod.GITHUB_REPO_SLUG,
+        "update_repo_url": f"https://github.com/{_updater_mod.GITHUB_REPO_SLUG}",
         "allow_loopback_dev": allow_loopback_val,
         "protect_dotenv_files": protect_dotenv_val,
         "protect_host_credentials": protect_cred_val,
@@ -10543,11 +10549,15 @@ def mount_standalone_status_ui(
                     raw_u = json.loads(up_p.read_text(encoding="utf-8-sig"))
                     if isinstance(raw_u, dict):
                         last_st = raw_u
+            last_chk = _updater_mod.read_last_update_check(policy.state_root, prefix=policy.eff_prefix)
             return JSONResponse(
                 {
                     "ok": True,
                     "current_version": PRODUCT_VERSION,
+                    "update_repo": _updater_mod.GITHUB_REPO_SLUG,
+                    "update_repo_url": f"https://github.com/{_updater_mod.GITHUB_REPO_SLUG}",
                     "last_update_status": last_st,
+                    "last_update_check": last_chk,
                 },
                 headers={"Cache-Control": "no-store"},
             )
@@ -10568,6 +10578,18 @@ def mount_standalone_status_ui(
                 prefix=policy.eff_prefix,
                 channel=upd_channel,
             )
+            snap = await asyncio.to_thread(
+                _updater_mod.write_last_update_check,
+                policy.state_root,
+                res,
+                prefix=policy.eff_prefix,
+                source="manual",
+            )
+            if isinstance(res, dict) and isinstance(snap, dict):
+                res = dict(res)
+                res.setdefault("checked_at", snap.get("checked_at"))
+                res.setdefault("repo", snap.get("repo") or _updater_mod.GITHUB_REPO_SLUG)
+                res.setdefault("repo_url", snap.get("repo_url") or f"https://github.com/{_updater_mod.GITHUB_REPO_SLUG}")
             return _json_with_optional_cookie(res, request, minted)
         if upd_act in ("apply", "upgrade", "self_update", "stage_and_apply"):
             allow_tr = parse_bool_flag(data.get("allow_tunnel_restart"), default=False)

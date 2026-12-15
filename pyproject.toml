@@ -67,13 +67,13 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/cosmosomo/WebAI2PC"
-Repository = "https://github.com/cosmosomo/WebAI2PC"
-Documentation = "https://github.com/cosmosomo/WebAI2PC/tree/main/docs/en"
-Compatibility = "https://github.com/cosmosomo/WebAI2PC/blob/main/COMPATIBILITY.md"
-Issues = "https://github.com/cosmosomo/WebAI2PC/issues"
-Changelog = "https://github.com/cosmosomo/WebAI2PC/blob/main/CHANGELOG.md"
-Security = "https://github.com/cosmosomo/WebAI2PC/blob/main/SECURITY_EN.md"
+Homepage = "https://github.com/FernandoTTY/DotWeb2PC"
+Repository = "https://github.com/FernandoTTY/DotWeb2PC"
+Documentation = "https://github.com/FernandoTTY/DotWeb2PC/tree/main/docs/en"
+Compatibility = "https://github.com/FernandoTTY/DotWeb2PC/blob/main/COMPATIBILITY.md"
+Issues = "https://github.com/FernandoTTY/DotWeb2PC/issues"
+Changelog = "https://github.com/FernandoTTY/DotWeb2PC/blob/main/CHANGELOG.md"
+Security = "https://github.com/FernandoTTY/DotWeb2PC/blob/main/SECURITY_EN.md"
 
 [project.optional-dependencies]
 docs = [

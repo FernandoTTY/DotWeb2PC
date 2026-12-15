@@ -1119,7 +1119,7 @@ def test_check_for_updates_api_403_falls_back_to_web_release_redirect_and_raw_ve
     cur_ver = bootstrap.read_package_init_version(st_root / "app_src" / "cosmos_mcp" / "__init__.py")
 
     state_box: Dict[str, Any] = {
-        "web_redirect_to": "/cosmosomo/WebAI2PC/releases/tag/v9.8.7",
+        "web_redirect_to": "/FernandoTTY/DotWeb2PC/releases/tag/v9.8.7",
         "raw_version": cur_ver,
     }
 
@@ -1136,12 +1136,12 @@ def test_check_for_updates_api_403_falls_back_to_web_release_redirect_and_raw_ve
                 self.end_headers()
                 self.wfile.write(body)
                 return
-            if self.path == "/cosmosomo/WebAI2PC/releases/latest":
+            if self.path == "/FernandoTTY/DotWeb2PC/releases/latest":
                 self.send_response(302)
                 self.send_header("Location", f"http://127.0.0.1:{self.server.server_port}{state_box['web_redirect_to']}")
                 self.end_headers()
                 return
-            if self.path == "/cosmosomo/WebAI2PC/main/src/cosmos_mcp/__init__.py":
+            if self.path == "/FernandoTTY/DotWeb2PC/main/src/cosmos_mcp/__init__.py":
                 raw_py = f'__version__ = "{state_box["raw_version"]}"\n'.encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/plain; charset=utf-8")
@@ -1171,7 +1171,7 @@ def test_check_for_updates_api_403_falls_back_to_web_release_redirect_and_raw_ve
 
         # Case B: API returns 403 AND repo has no GitHub Releases yet (`/releases` redirect without `/tag/`)
         # -> falls back to `raw` `__init__.py` version and reports up-to-date cleanly!
-        state_box["web_redirect_to"] = "/cosmosomo/WebAI2PC/releases"
+        state_box["web_redirect_to"] = "/FernandoTTY/DotWeb2PC/releases"
         res_raw_same = updater.check_for_updates(st_root, channel="release")
         assert res_raw_same["ok"] is True, res_raw_same
         assert res_raw_same["fallback_to_main"] is True

@@ -161,13 +161,13 @@ def test_updater_download_url_allowlist_and_redirect_blocking(
 
     # Default official GitHub HTTPS & loopback hosts pass
     for good_url in (
-        "https://github.com/cosmosomo/WebAI2PC/releases/download/v1.2.2/Cosmos-MCP-v1.2.2.zip",
-        "https://api.github.com/repos/cosmosomo/WebAI2PC/zipball/v1.2.2",
+        "https://github.com/FernandoTTY/DotWeb2PC/releases/download/v1.2.2/Cosmos-MCP-v1.2.2.zip",
+        "https://api.github.com/repos/FernandoTTY/DotWeb2PC/zipball/v1.2.2",
         "https://objects.githubusercontent.com/github-production-release-asset/payload.zip",
         "https://release-assets.githubusercontent.com/payload.zip",
         "https://pkg-containers.githubusercontent.com/payload.zip",
-        "https://codeload.github.com/cosmosomo/WebAI2PC/zip/refs/heads/main",
-        "https://raw.githubusercontent.com/cosmosomo/WebAI2PC/main/pyproject.toml",
+        "https://codeload.github.com/FernandoTTY/DotWeb2PC/zip/refs/heads/main",
+        "https://raw.githubusercontent.com/FernandoTTY/DotWeb2PC/main/pyproject.toml",
         "http://127.0.0.1:18080/Cosmos-MCP-v1.2.2.zip",
         "http://localhost:18080/Cosmos-MCP-v1.2.2.zip",
         "http://[::1]:18080/Cosmos-MCP-v1.2.2.zip",
@@ -179,7 +179,7 @@ def test_updater_download_url_allowlist_and_redirect_blocking(
         "https://evil.example.com/payload.zip",
         "https://github.com.evil.example.com/payload.zip",
         "https://notgithubusercontent.com/payload.zip",
-        "http://github.com/cosmosomo/WebAI2PC/archive/main.zip",
+        "http://github.com/FernandoTTY/DotWeb2PC/archive/main.zip",
         "ftp://github.com/payload.zip",
     ):
         assert updater._is_allowed_download_url(bad_url) is False, bad_url

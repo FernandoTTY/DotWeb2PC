@@ -2102,14 +2102,29 @@
       $("brand-subtitle").textContent =
         "本机设备：" + doc.device_label + " · 版本 v" + (doc.product_version || "1.0.0");
     }
+    var curVer = doc.product_version || "1.0.0";
+    var updateRepo = doc.update_repo || "FernandoTTY/DotWeb2PC";
+    var updateRepoUrl = doc.update_repo_url || "https://github.com/" + updateRepo;
     if ($("studio-update-sub")) {
-      var curVer = doc.product_version || "1.0.0";
       var lastUpd = doc.last_update_status || {};
       var updSuffix =
         lastUpd && lastUpd.status === "succeeded" && lastUpd.to_version
           ? " · 最近已平滑升级至 v" + lastUpd.to_version
-          : " · 支持保留公网隧道平滑升级";
+          : " · 更新源 GitHub (" + updateRepo + ") · 启动与定期自动检查";
       $("studio-update-sub").textContent = "当前版本 v" + curVer + updSuffix;
+    }
+    if ($("studio-update-repo-link")) {
+      $("studio-update-repo-link").href = updateRepoUrl + "/releases";
+    }
+    if ($("footer-version-badge")) {
+      $("footer-version-badge").textContent = "v" + curVer;
+    }
+    if ($("footer-github-link")) {
+      $("footer-github-link").href = updateRepoUrl;
+      $("footer-github-link").textContent = "GitHub · " + updateRepo;
+    }
+    if (typeof applyCachedUpdateCheckResult === "function" && doc.last_update_check && typeof doc.last_update_check === "object" && doc.last_update_check.checked_at) {
+      applyCachedUpdateCheckResult(doc.last_update_check, curVer);
     }
 
     var lockPanel = $("remote-lock-panel");
@@ -5335,97 +5350,228 @@
 
 
     var pendingUpdateAllowTunnelRestart = false;
-    if ($("check-update-btn")) {
-      $("check-update-btn").addEventListener("click", function () {
-        var ckBtn = $("check-update-btn");
-        var apBtn = $("apply-update-btn");
-        var uBox = $("studio-update-status-box");
-        ckBtn.disabled = true;
-        ckBtn.textContent = "正在检查…";
-        apiFetch("/api/studio/update", {
-          method: "POST",
-          body: { action: "check" },
-        })
-          .then(function (d) {
-            ckBtn.disabled = false;
-            ckBtn.textContent = "检查更新";
-            if (!uBox) return;
-            uBox.style.display = "block";
-            if (!d || !d.ok) {
-              uBox.className = "callout callout-warn";
-              uBox.textContent = (d && (d.message || d.error)) || "检查更新失败，请稍后重试。";
-              if (apBtn) apBtn.style.display = "none";
-              return;
-            }
-            if (d.update_available) {
-              uBox.className = "callout callout-ok";
-              pendingUpdateAllowTunnelRestart = Boolean(d.tunnel_impact && d.tunnel_impact.url_changes_on_full_restart);
-              uBox.textContent =
-                "发现新版本 v" +
-                (d.latest_version || "") +
-                "（当前 v" +
-                (d.current_version || "") +
-                "），点击右侧「一键升级」即可自动校验并平滑更新。";
-              if (apBtn) apBtn.style.display = "inline-flex";
-            } else {
-              uBox.className = "callout callout-info";
-              uBox.textContent = "当前已是最新版本（v" + (d.current_version || "") + "）。";
-              if (apBtn) apBtn.style.display = "none";
-            }
-          })
-          .catch(function (e) {
-            ckBtn.disabled = false;
-            ckBtn.textContent = "检查更新";
-            if (uBox) {
-              uBox.style.display = "block";
-              uBox.className = "callout callout-warn";
-              uBox.textContent = "检查更新失败：" + (e && e.message ? e.message : e);
-            }
-          });
-      });
+    var lastRenderedUpdateCheckTs = 0;
+
+    function getUpdateCheckButtons() {
+      return [$("check-update-btn"), $("footer-check-update-btn")].filter(Boolean);
     }
 
-    if ($("apply-update-btn")) {
-      $("apply-update-btn").addEventListener("click", function () {
-        var apBtn = $("apply-update-btn");
-        var uBox = $("studio-update-status-box");
-        apBtn.disabled = true;
-        apBtn.textContent = "正在升级…";
-        apiFetch("/api/studio/update", {
-          method: "POST",
-          body: { action: "apply", allow_tunnel_restart: pendingUpdateAllowTunnelRestart },
+    function getUpdateApplyButtons() {
+      return [$("apply-update-btn"), $("footer-apply-update-btn")].filter(Boolean);
+    }
+
+    function formatUpdateCheckTime(ts) {
+      if (!ts || !isFinite(ts)) return "";
+      try {
+        var dt = new Date(Number(ts) * 1000);
+        if (isNaN(dt.getTime())) return "";
+        var hh = String(dt.getHours()).padStart(2, "0");
+        var mm = String(dt.getMinutes()).padStart(2, "0");
+        return hh + ":" + mm;
+      } catch (e) {
+        return "";
+      }
+    }
+
+    function renderUpdateCheckResult(d, opts) {
+      opts = opts || {};
+      var uBox = $("studio-update-status-box");
+      var fStatus = $("footer-update-status");
+      var apBtns = getUpdateApplyButtons();
+      var isEn =
+        window.WebAI2PCI18n &&
+        typeof window.WebAI2PCI18n.getLang === "function" &&
+        window.WebAI2PCI18n.getLang() === "en";
+      var tsLabel = formatUpdateCheckTime(d && d.checked_at);
+      var timeNote = tsLabel ? (isEn ? " (checked " + tsLabel + ")" : "（" + tsLabel + " 已检查）") : "";
+
+      if (!d || !d.ok) {
+        var errMsg =
+          (d && (d.message || d.error)) ||
+          (isEn ? "Failed to check for updates. Please try again later." : "检查更新失败，请稍后重试。");
+        if (uBox && !opts.silentFailure) {
+          uBox.style.display = "block";
+          uBox.className = "callout callout-warn";
+          uBox.textContent = errMsg;
+        }
+        if (fStatus && !opts.silentFailure) {
+          fStatus.className = "wb-version-center-status is-warn";
+          fStatus.textContent = errMsg;
+        }
+        apBtns.forEach(function (b) {
+          b.style.display = "none";
+        });
+        return;
+      }
+
+      var curV = d.current_version || opts.fallbackVersion || "";
+      var latV = d.latest_version || curV;
+      var commitHint =
+        d.channel === "main" && d.latest_commit
+          ? " · " + String(d.latest_commit).slice(0, 7)
+          : "";
+
+      if (d.update_available) {
+        pendingUpdateAllowTunnelRestart = Boolean(
+          d.tunnel_impact && d.tunnel_impact.url_changes_on_full_restart
+        );
+        var availMsg = isEn
+          ? "New version available: v" + latV + commitHint + " (current v" + curV + "). Click Update Now to upgrade smoothly." + timeNote
+          : "发现新版本 v" + latV + commitHint + "（当前 v" + curV + "），点击「一键升级」即可自动校验并平滑更新。" + timeNote;
+        if (uBox) {
+          uBox.style.display = "block";
+          uBox.className = "callout callout-ok";
+          uBox.textContent = availMsg;
+        }
+        if (fStatus) {
+          fStatus.className = "wb-version-center-status is-update";
+          fStatus.textContent = availMsg;
+        }
+        apBtns.forEach(function (b) {
+          b.style.display = "inline-flex";
+        });
+      } else {
+        var latestMsg = isEn
+          ? "Up to date (v" + curV + ")" + timeNote
+          : "当前已是最新版本（v" + curV + "）" + timeNote;
+        if (uBox) {
+          uBox.style.display = "block";
+          uBox.className = "callout callout-info";
+          uBox.textContent = latestMsg;
+        }
+        if (fStatus) {
+          fStatus.className = "wb-version-center-status";
+          fStatus.textContent = latestMsg;
+        }
+        apBtns.forEach(function (b) {
+          b.style.display = "none";
+        });
+      }
+    }
+
+    function applyCachedUpdateCheckResult(cached, fallbackVersion) {
+      if (!cached || !cached.checked_at) return;
+      var ts = Number(cached.checked_at) || 0;
+      if (ts <= lastRenderedUpdateCheckTs) return;
+      lastRenderedUpdateCheckTs = ts;
+      renderUpdateCheckResult(cached, { silentFailure: true, fallbackVersion: fallbackVersion });
+    }
+
+    function runCheckForUpdates() {
+      var ckBtns = getUpdateCheckButtons();
+      var uBox = $("studio-update-status-box");
+      var fStatus = $("footer-update-status");
+      var isEn =
+        window.WebAI2PCI18n &&
+        typeof window.WebAI2PCI18n.getLang === "function" &&
+        window.WebAI2PCI18n.getLang() === "en";
+      ckBtns.forEach(function (b) {
+        b.disabled = true;
+        b.textContent = isEn ? "Checking…" : "正在检查…";
+      });
+      if (fStatus) {
+        fStatus.className = "wb-version-center-status";
+        fStatus.textContent = isEn ? "Checking GitHub for updates…" : "正在检查 GitHub 更新…";
+      }
+      apiFetch("/api/studio/update", {
+        method: "POST",
+        body: { action: "check" },
+      })
+        .then(function (d) {
+          ckBtns.forEach(function (b) {
+            b.disabled = false;
+            b.textContent = isEn ? "Check for Updates" : "检查更新";
+          });
+          if (d && d.checked_at) lastRenderedUpdateCheckTs = Number(d.checked_at) || lastRenderedUpdateCheckTs;
+          renderUpdateCheckResult(d, { silentFailure: false });
         })
-          .then(function (d) {
-            apBtn.disabled = false;
-            apBtn.textContent = "一键升级";
-            if (!d || !d.ok) {
-              var errTxt = (d && (d.message || d.error)) || "在线升级失败";
-              if (uBox) {
-                uBox.style.display = "block";
-                uBox.className = "callout callout-warn";
-                uBox.textContent = errTxt;
-              }
-              showToast(errTxt, true);
-              return;
-            }
-            apBtn.style.display = "none";
-            var okTxt =
-              d.message ||
-              ("升级包已就绪（目标版本 v" + (d.to_version || "") + "），后台工作进程正在平滑热重载…");
+        .catch(function (e) {
+          ckBtns.forEach(function (b) {
+            b.disabled = false;
+            b.textContent = isEn ? "Check for Updates" : "检查更新";
+          });
+          var errMsg = (isEn ? "Update check failed: " : "检查更新失败：") + (e && e.message ? e.message : e);
+          if (uBox) {
+            uBox.style.display = "block";
+            uBox.className = "callout callout-warn";
+            uBox.textContent = errMsg;
+          }
+          if (fStatus) {
+            fStatus.className = "wb-version-center-status is-warn";
+            fStatus.textContent = errMsg;
+          }
+        });
+    }
+
+    function runApplyUpdate() {
+      var apBtns = getUpdateApplyButtons();
+      var uBox = $("studio-update-status-box");
+      var fStatus = $("footer-update-status");
+      var isEn =
+        window.WebAI2PCI18n &&
+        typeof window.WebAI2PCI18n.getLang === "function" &&
+        window.WebAI2PCI18n.getLang() === "en";
+      apBtns.forEach(function (b) {
+        b.disabled = true;
+        b.textContent = isEn ? "Updating…" : "正在升级…";
+      });
+      apiFetch("/api/studio/update", {
+        method: "POST",
+        body: { action: "apply", allow_tunnel_restart: pendingUpdateAllowTunnelRestart },
+      })
+        .then(function (d) {
+          apBtns.forEach(function (b) {
+            b.disabled = false;
+            b.textContent = isEn ? "Update Now" : "一键升级";
+          });
+          if (!d || !d.ok) {
+            var errTxt = (d && (d.message || d.error)) || (isEn ? "Online upgrade failed" : "在线升级失败");
             if (uBox) {
               uBox.style.display = "block";
-              uBox.className = "callout callout-ok";
-              uBox.textContent = okTxt;
+              uBox.className = "callout callout-warn";
+              uBox.textContent = errTxt;
             }
-            showToast(okTxt, false);
-          })
-          .catch(function (e) {
-            apBtn.disabled = false;
-            apBtn.textContent = "一键升级";
-            showToast("升级失败：" + (e && e.message ? e.message : e), true);
+            if (fStatus) {
+              fStatus.className = "wb-version-center-status is-warn";
+              fStatus.textContent = errTxt;
+            }
+            showToast(errTxt, true);
+            return;
+          }
+          apBtns.forEach(function (b) {
+            b.style.display = "none";
           });
-      });
+          var okTxt =
+            d.message ||
+            (isEn
+              ? "Update staged (target v" + (d.to_version || "") + "). Background worker is hot-reloading…"
+              : "升级包已就绪（目标版本 v" + (d.to_version || "") + "），后台工作进程正在平滑热重载…");
+          if (uBox) {
+            uBox.style.display = "block";
+            uBox.className = "callout callout-ok";
+            uBox.textContent = okTxt;
+          }
+          if (fStatus) {
+            fStatus.className = "wb-version-center-status is-update";
+            fStatus.textContent = okTxt;
+          }
+          showToast(okTxt, false);
+        })
+        .catch(function (e) {
+          apBtns.forEach(function (b) {
+            b.disabled = false;
+            b.textContent = isEn ? "Update Now" : "一键升级";
+          });
+          showToast((isEn ? "Upgrade failed: " : "升级失败：") + (e && e.message ? e.message : e), true);
+        });
     }
+
+    getUpdateCheckButtons().forEach(function (btn) {
+      btn.addEventListener("click", runCheckForUpdates);
+    });
+    getUpdateApplyButtons().forEach(function (btn) {
+      btn.addEventListener("click", runApplyUpdate);
+    });
 
     if ($("auth-toggle-backup-btn")) {
       $("auth-toggle-backup-btn").addEventListener("click", function () {

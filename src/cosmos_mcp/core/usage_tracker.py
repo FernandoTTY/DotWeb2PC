@@ -2013,6 +2013,9 @@ def get_usage_overview(
     settings = get_usage_settings(state_root)
     cc_db = Path(str(settings.get("cc_switch_db_path") or _default_cc_switch_db_path()))
     cc_info = _inspect_cc_switch_status(cc_db)
+    slot_key_to_label = {
+        key: label for label, key in read_usage_pool(state_root).slot_keys.items() if key
+    }
     now = time.time()
     cutoff = _range_cutoff_ts(range_key, now)
     day_start = _range_cutoff_ts("today", now)
@@ -2045,7 +2048,8 @@ def get_usage_overview(
                     """
                     SELECT c.*, t.cc_switch_synced AS turn_cc_switch_synced, t.model AS turn_model,
                            t.pricing_model AS turn_pricing_model, t.source AS turn_source, t.account_label AS turn_account,
-                           t.pool_basis AS turn_pool_basis, t.pool_label AS turn_pool_label
+                           t.pool_basis AS turn_pool_basis, t.pool_label AS turn_pool_label,
+                           t.account_key AS turn_account_key
                     FROM mcp_tool_calls AS c
                     LEFT JOIN task_turns AS t ON t.request_id = c.ingested_turn_id
                     WHERE c.ts >= ? ORDER BY c.ts DESC
@@ -2057,12 +2061,25 @@ def get_usage_overview(
             conn.close()
 
     # Collect filter dropdown options before applying filters
+    def _turn_account(turn: Dict[str, Any]) -> str:
+        t_key = str(turn.get("account_key") or "")
+        if t_key and t_key in slot_key_to_label:
+            return slot_key_to_label[t_key]
+        return str(turn.get("pool_label") or turn.get("account_label") or "MCP Local")
+
     def _call_account(call: Dict[str, Any], session: Dict[str, Any]) -> str:
-        if call.get("step_platform") == "chatgpt_dot" and call.get("step_account_label"):
-            return str(call["step_account_label"])
+        if call.get("step_platform") == "chatgpt_dot":
+            c_key = str(call.get("step_account_key") or "")
+            if c_key and c_key in slot_key_to_label:
+                return slot_key_to_label[c_key]
+            if call.get("step_account_label"):
+                return str(call["step_account_label"])
         # Never backfill a historical row using the current pool or a shared session.
         if not call.get("ingested_turn_id"):
             return {"chatgpt_dot": "ChatGPT Dot", "mcp_local": "MCP Local"}.get(call.get("step_platform"), "Unknown")
+        t_key = str(call.get("turn_account_key") or "")
+        if t_key and t_key in slot_key_to_label:
+            return slot_key_to_label[t_key]
         return str(call.get("turn_pool_label") or call.get("turn_account") or session.get("account_label") or "Unknown")
 
     def _call_source(call: Dict[str, Any]) -> str:
@@ -2072,7 +2089,7 @@ def get_usage_overview(
 
     sess_map = {str(s["session_key"]): s for s in all_sessions}
     opt_accounts = sorted(
-        {str(t.get("pool_label") or t.get("account_label") or "MCP Local") for t in all_turns}
+        {_turn_account(t) for t in all_turns}
         | {_call_account(c, sess_map.get(c["session_key"], {})) for c in all_calls}
     )
     opt_models = sorted(
@@ -2105,7 +2122,7 @@ def get_usage_overview(
     # Build unified realtime feed: task turns and MCP calls (including merged calls).
     realtime_rows: List[Dict[str, Any]] = []
     for t in all_turns:
-        acc = str(t.get("pool_label") or t.get("account_label") or "MCP Local")
+        acc = _turn_account(t)
         mod = str(t.get("model") or DEFAULT_MODEL)
         src = str(t.get("source") or "unknown")
         is_err = bool(t.get("is_error"))
