@@ -49,7 +49,7 @@ from cosmos_mcp.core.proc import get_process_create_token, verify_pid_alive
 
 capture_process_create_token = get_process_create_token
 
-PRODUCT_VERSION = "1.0.2"
+PRODUCT_VERSION = "1.0.3"
 UNAMBIGUOUS_PW_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 PREFIX_RE = re.compile(r"^[a-z][a-z0-9_]{0,15}$")
 DEFAULT_TUNNEL_MODE = "public_gateway"

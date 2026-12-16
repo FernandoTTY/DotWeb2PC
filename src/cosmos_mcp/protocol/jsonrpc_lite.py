@@ -503,7 +503,7 @@ class JsonRpcLiteServer:
         auth_secret: str = "",
         bearer_token: str = "",
         server_name: str = "DotWeb2PC",
-        server_version: str = "1.0.2",
+        server_version: str = "1.0.3",
         readonly_only: bool = False,
         max_body_bytes: int = 4 * 1024 * 1024,
         instructions_fn: Optional[Callable[[bool], str]] = None,
