@@ -46,7 +46,7 @@
 ## 本地插件要点
 
 - 临时脚本、截图、日志、长结果放在任务书给你的临时目录里（按任务号、轮次、Astra 编号分开；具体根目录见下方「本机环境与个人配置」或任务书），Claude 要看。不要写进别的 Astra 的目录，也不要直接堆在临时目录根下。结束前按 PID 关掉你自己启动的进程，不要 pkill 一整类进程。
-- 仅使用 `scratch/<project>-<TID>-R<n>-A<i>/`（简单/内联模式：`…-R<n>/A<i>/`）。`dotctl close` 会立即清理该任务中核实已完成的临时文件；交付物不要只留在 scratch。若仍需报告，提醒上游结单时用 `--keep-scratch`。人工预览用 `dotctl clean --all-closed --dry-run`（默认保留最近 3 个符合条件的已结任务），Astra 不自行清理。
+- 仅使用 `scratch/<project>-<TID>-R<n>-A<i>/`（简单/内联模式：`…-R<n>/A<i>/`），不要把 Rust `target/`、`node_modules/`、`.venv/` 这类大体积构建缓存建在 scratch 里（优先复用项目目录或共享构建目录）。`dotctl close` 会立即清理该任务中核实已完成的临时文件，且 `dotctl` 会自动清理超过 24 小时未结单的已完成任务并在 `scratch/` 超过 2GB 时按旧到新回收；交付物不要只留在 scratch。若仍需报告，提醒上游结单时用 `--keep-scratch`。人工预览用 `dotctl clean --all-closed --dry-run` 或 `dotctl clean --auto --dry-run`，Astra 不自行清理。
 - 删除文件用 `pc_manage_files(action="trash")`，不要用 `rm`。
 - 命令被 GUARD 拦截时先看原因，常见的是把正则或通配符误认成路径。换一种写法，或者把代码写成你临时目录里的脚本文件再运行。不要因此放弃验证。
 - 大文件先用 `pc_code_intel` 看结构，再分段读。改文件优先用 `pc_edit_file` 小范围替换，改完读回确认。

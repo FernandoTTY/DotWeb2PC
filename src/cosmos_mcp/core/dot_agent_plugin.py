@@ -138,11 +138,13 @@ _LEGACY_GUIDE_SHA256: dict[str, frozenset[str]] = {
         "7d65b32da5659b8edf21b74f3b818f001acfe3f61657dac457d5381d9e00782c",
         "7aff05be3cef7e244e6cab45416d00db46e93efa0c30d7c085bc61900c401727",
         "4d54a66ac30f2bfe5e9bfc34301e768a49b1e9748a88e8318a8f8d3b065cb80b",
+        "d4f1e2e0df3ddd2272f33e22737dcb59189c87f69cd827e9a2faa077b6bda18c",
     }),
     "codex": frozenset({
         "6a35334022917949b6d15d7f8e838900a5e0465d570fd95c67ccbb138a9fb6f6",
         "556cd95cf9d1417abd951fbc45297c8618ca508707df51fda2ba0fca8120902f",
         "aae13dab0a2372d7287c84a6ba481da61bf71663403348895ca78718aaa6a4d4",
+        "3f18dc2659fd6a6ab3d9212c7042c052dba787ac9a82c98dcd499132dd13790a",
     }),
 }
 _ALL_LEGACY_GUIDE_SHA256 = frozenset().union(*_LEGACY_GUIDE_SHA256.values())
@@ -185,6 +187,7 @@ _LEGACY_BUNDLED_SHA256: dict[str, frozenset[str]] = {
         "9e206caa10373afea1e83f833254aaa05332fe928c1256a8fbc01ce3e2465430",
         "c98403335ffb9332b04e34c1ea381fde0b7c57f8084d6a4e0377399297396dd1",
         "c5fd7b63b469b6871231bcf4db9ded9ecabc87730e5d5ceeb437bb474c1cb1de",
+        "b9a8717d8e8d47951924ae197190770c252947d879e53699034ac0bea97b361f",
     }),
     "RELAY-CLAUDE.md": frozenset({
         "e982570899b001410c52355b795af1664fff505945c31514b752f39f1a0ea5f9",

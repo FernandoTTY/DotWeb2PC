@@ -202,8 +202,21 @@ EXIT_DONE, EXIT_ERR, EXIT_RUNNING, EXIT_BUSY, EXIT_HUMAN, EXIT_REFUSED, EXIT_QUO
 CONTINUE_WINDOW = 20 * 60
 REFUSAL_QUIET = 60  # a reply that refuses / says no Astra was started ends the round after this many idle seconds
 LATE_WINDOW = 2 * 3600  # `wait` / `retry` / the next round look again for late replies of a quiet / refused round
+def _env_nonneg_int(name, default):
+    raw = os.environ.get(name)
+    if raw is None or not str(raw).strip():
+        return default
+    try:
+        val = int(raw)
+        return val if val >= 0 else default
+    except ValueError:
+        return default
+
+
 RECENT_ENDED = 30 * 60  # a quiet / refused / abandoned round's Astras may still post this long after it ended
 SCRATCH_DIR = Path(os.environ.get("DOTBOT_SCRATCH_DIR") or (DOT_WORK / "scratch")).expanduser()
+SCRATCH_AUTO_MAX_AGE = _env_nonneg_int("DOTBOT_SCRATCH_MAX_AGE_SECS", 24 * 3600)
+SCRATCH_MAX_BYTES = _env_nonneg_int("DOTBOT_SCRATCH_MAX_BYTES", 2 * 1024 * 1024 * 1024)
 COMPANION_TASK = """陪同 Astra（只读）：独立把 Astra 1 的任务想一遍，不修改任何文件，不替 Astra 1 交付。
 
 Astra 1 的任务原文见「Astra 1 的任务」那一节。你和它同时开工，看不到它的结果，各做各的：
@@ -4117,6 +4130,7 @@ def cmd_send(args, request):
             log(f"note: {workdir} is outside {DOT_ROOT}; Dot cannot reach files there")
         if args.dry_run:
             return preview(task, dict(spec, peers=active_peers(task, read_all_active())))
+    auto_clean_scratch()
     return dispatch(task, new, spec, args.queue_wait, serial=args.serial, max_concurrent=args.max_concurrent)
 
 
@@ -6991,6 +7005,7 @@ def _wait(ref, max_secs, quiet_secs, poll, leases):
                 task = load_task(tid)
             rnd = get_round(task, n)
             print(round_output(task, rnd))
+            auto_clean_scratch()
             return exit_for(rnd)
         if time.time() - t0 >= max_secs:
             latest_task = load_task(tid)
@@ -7238,14 +7253,22 @@ def _cleanup_skip_reason(match, record, force_clean):
     return None
 
 
-def _scratch_tree(parent_fd, name, device, *, remove=False, expected=None, seen=None):
+def _scratch_tree(parent_fd, name, device, *, remove=False, expected=None, seen=None, _depth=0):
     """Preflight the entire tree before deletion. Every descent is relative
-    to a directory fd and rejects symlinks, special files and device changes."""
+    to a directory fd and rejects top-level symlinks, special files and device changes.
+    Nested symlinks (e.g. pytest-current, .venv/lib64) are unlinked directly without
+    ever following their targets."""
     info = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
     if info.st_dev != device or (expected is not None and not os.path.samestat(info, expected)):
         raise ValueError("changed entry or mount")
     if seen is None:
         seen = set()  # one per candidate tree and traversal, including all descendants
+    if stat.S_ISLNK(info.st_mode):
+        if _depth == 0:
+            raise ValueError("link or special file")
+        if remove:
+            os.unlink(name, dir_fd=parent_fd)
+        return 0
     if stat.S_ISREG(info.st_mode):
         if info.st_nlink != 1:
             raise ValueError("hard link or unreliable link count")
@@ -7264,7 +7287,10 @@ def _scratch_tree(parent_fd, name, device, *, remove=False, expected=None, seen=
     try:
         if not os.path.samestat(info, os.fstat(fd)):
             raise ValueError("changed directory")
-        size = sum(_scratch_tree(fd, child, device, remove=remove, seen=seen) for child in os.listdir(fd))
+        size = sum(
+            _scratch_tree(fd, child, device, remove=remove, seen=seen, _depth=_depth + 1)
+            for child in os.listdir(fd)
+        )
     finally:
         os.close(fd)
     if remove:
@@ -7357,7 +7383,260 @@ def _clean_locked(root, fd, active, *, tid, dry_run, keep_recent, orphans, force
     return EXIT_ERR if failed else EXIT_DONE
 
 
-def cmd_clean(tid=None, *, dry_run=False, keep_recent=None, orphans=False, force_clean=False):
+def _fmt_bytes(n):
+    val = float(max(0, n))
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if val < 1024.0 or unit == "TB":
+            return f"{int(val)} B" if unit == "B" else f"{val:.2f} {unit}"
+        val /= 1024.0
+    return f"{int(n)} B"
+
+
+def _tree_size_readonly(parent_fd, name, device):
+    """Best-effort size walk for protected scratch entries without following symlinks."""
+    try:
+        info = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+    except OSError:
+        return 0
+    if info.st_dev != device or stat.S_ISLNK(info.st_mode):
+        return 0
+    if stat.S_ISREG(info.st_mode):
+        return info.st_size
+    if not stat.S_ISDIR(info.st_mode):
+        return 0
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY, dir_fd=parent_fd)
+    except OSError:
+        return 0
+    try:
+        return sum(_tree_size_readonly(fd, child, device) for child in os.listdir(fd))
+    except OSError:
+        return 0
+    finally:
+        os.close(fd)
+
+
+def _auto_task_state(tid, root, cache):
+    """Classify a task for automatic scratch retention.
+
+    Returns ("protected", ...) if any round is still running/unfinished or record is unreadable,
+    ("orphan", 0) if the task JSON no longer exists,
+    or ("done", ts, is_closed, keep_scratch) if all rounds are finished.
+    """
+    if tid in cache:
+        return cache[tid]
+    try:
+        task = _cleanup_json(task_path(tid))
+    except FileNotFoundError:
+        cache[tid] = ("orphan",)
+        return cache[tid]
+    except (ValueError, OSError, RecursionError, OverflowError):
+        cache[tid] = ("protected", "unreadable task record")
+        return cache[tid]
+    if task.get("status") in ("sending", "running", "queued", "pending"):
+        cache[tid] = ("protected", "task running")
+        return cache[tid]
+    rounds = task.get("rounds")
+    if not isinstance(rounds, list) or not rounds:
+        cache[tid] = ("protected", "missing rounds")
+        return cache[tid]
+    timestamps = []
+    for rnd in rounds:
+        if (not isinstance(rnd, dict) or rnd.get("finished") is not True
+                or rnd.get("status") in ("sending", "running", "queued", "pending")):
+            cache[tid] = ("protected", "round unfinished")
+            return cache[tid]
+        if rnd.get("scratch_root", str(root)) != str(root):
+            cache[tid] = ("protected", "different scratch root")
+            return cache[tid]
+        for key in ("finished_at", "sent_at"):
+            val = rnd.get(key)
+            if type(val) in (int, float) and math.isfinite(val) and val > 0:
+                timestamps.append(float(val))
+    closed = task.get("closed")
+    keep_scratch = isinstance(closed, dict) and bool(closed.get("keep_scratch"))
+    if isinstance(closed, dict):
+        val = closed.get("at")
+        if type(val) in (int, float) and math.isfinite(val) and val > 0:
+            timestamps.append(float(val))
+    upd = task.get("updated_at")
+    if type(upd) in (int, float) and math.isfinite(upd) and upd > 0:
+        timestamps.append(float(upd))
+    ts = max(timestamps) if timestamps else 0.0
+    cache[tid] = ("done", ts, _is_task_closed(task), keep_scratch)
+    return cache[tid]
+
+
+def _auto_clean_locked(root, fd, active, *, now, max_age, max_bytes, dry_run=False, verbose=False):
+    """Automatically prune expired (>max_age) completed/stale scratch entries and enforce max_bytes cap."""
+    names = os.listdir(fd)
+    if not names:
+        if verbose:
+            print(f"{'preview' if dry_run else 'auto-clean'}: 0 entries, 0 bytes, 0 retained")
+        return 0, 0
+    dev = os.fstat(fd).st_dev
+    cache = {}
+    deletable = []
+    protected_bytes = 0
+    retained = {}
+    inode_counts = {}
+
+    for name in names:
+        try:
+            path = root / name
+            info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+            if stat.S_ISLNK(info.st_mode) or path.resolve(strict=True) != path or path.parent != root:
+                retained[name] = "unsafe path or symlink"
+                continue
+        except (ValueError, OSError, RuntimeError):
+            retained[name] = "stat failed"
+            continue
+
+        match = _SCRATCH_NAME.fullmatch(name)
+        if match:
+            key = match["tid"]
+            if key in active:
+                protected_bytes += _tree_size_readonly(fd, name, dev)
+                retained[name] = "active marker"
+                continue
+            state = _auto_task_state(key, root, cache)
+            if state[0] == "protected":
+                protected_bytes += _tree_size_readonly(fd, name, dev)
+                retained[name] = state[1]
+                continue
+            if state[0] == "orphan":
+                ts = float(info.st_mtime)
+                priority = 1
+                expired = max_age > 0 and (now - ts) >= max_age
+                kind = "orphan"
+            else:
+                _, task_ts, is_closed, keep_scratch = state
+                ts = task_ts if task_ts > 0 else float(info.st_mtime)
+                priority = 3 if keep_scratch else (0 if is_closed else 1)
+                expired = (not keep_scratch) and max_age > 0 and (now - ts) >= max_age
+                kind = "keep-scratch" if keep_scratch else ("closed" if is_closed else "completed-unclosed")
+        else:
+            ts = float(info.st_mtime)
+            priority = 2
+            expired = max_age > 0 and (now - ts) >= max_age
+            kind = "untracked"
+
+        try:
+            seen = set()
+            size = _scratch_tree(fd, name, dev, expected=info, seen=seen)
+        except (ValueError, OSError, RecursionError, RuntimeError) as exc:
+            protected_bytes += _tree_size_readonly(fd, name, dev)
+            retained[name] = f"unsafe or incomplete: {exc}"
+            continue
+
+        for identity in seen:
+            inode_counts[identity] = inode_counts.get(identity, 0) + 1
+        deletable.append({
+            "name": name, "info": info, "size": size, "seen": seen,
+            "priority": priority, "ts": ts, "expired": expired, "kind": kind,
+        })
+
+    safe_deletable = []
+    for item in deletable:
+        if any(inode_counts[identity] > 1 for identity in item["seen"]):
+            protected_bytes += item["size"]
+            retained[item["name"]] = "duplicate inode across candidates"
+            continue
+        safe_deletable.append(item)
+
+    total_bytes = protected_bytes + sum(item["size"] for item in safe_deletable)
+    to_remove = []
+    remaining = []
+    for item in sorted(safe_deletable, key=lambda x: (x["priority"], x["ts"], x["name"])):
+        if item["expired"]:
+            to_remove.append((item, f"expired ({item['kind']})"))
+            total_bytes -= item["size"]
+        else:
+            remaining.append(item)
+
+    if max_bytes > 0 and total_bytes > max_bytes:
+        still_remaining = []
+        for item in remaining:
+            if total_bytes > max_bytes:
+                to_remove.append((item, f"over {_fmt_bytes(max_bytes)} cap ({item['kind']})"))
+                total_bytes -= item["size"]
+            else:
+                still_remaining.append(item)
+        remaining = still_remaining
+
+    removed = freed = 0
+    for item, why in to_remove:
+        name, info, size = item["name"], item["info"], item["size"]
+        try:
+            if not dry_run:
+                if not os.path.samestat(root.lstat(), os.fstat(fd)):
+                    raise ValueError("scratch root changed")
+                _scratch_tree(fd, name, info.st_dev, expected=info, remove=True)
+            if verbose:
+                print(f"{'WOULD DELETE' if dry_run else 'DELETED'} {name} ({_fmt_bytes(size)}) [{why}]")
+            removed += 1
+            freed += size
+        except (ValueError, OSError, RecursionError, RuntimeError) as exc:
+            total_bytes += size
+            retained[name] = f"remove failed: {exc}"
+
+    for item in remaining:
+        retained[item["name"]] = f"within limits ({item['kind']}, {_fmt_bytes(item['size'])})"
+
+    if verbose:
+        for name, reason in retained.items():
+            print(f"KEEP {name!r}: {reason}")
+        print(
+            f"{'preview' if dry_run else 'auto-clean'}: {removed} entries, {_fmt_bytes(freed)}, "
+            f"{len(retained)} retained ({_fmt_bytes(total_bytes)} total)"
+        )
+    elif not dry_run and removed > 0:
+        log(f"auto-clean scratch: removed {removed} entries ({_fmt_bytes(freed)}), remaining {_fmt_bytes(total_bytes)}")
+    return removed, freed
+
+
+def auto_clean_scratch(*, now=None, max_age=None, max_bytes=None, dry_run=False, verbose=False):
+    """Best-effort automatic scratch retention (default: >24h completed/stale or >2GB total)."""
+    eff_age = SCRATCH_AUTO_MAX_AGE if max_age is None else max_age
+    eff_cap = SCRATCH_MAX_BYTES if max_bytes is None else max_bytes
+    if eff_age <= 0 and eff_cap <= 0:
+        return 0, 0
+    if (not hasattr(os, "O_NOFOLLOW") or os.listdir not in os.supports_fd
+            or not {os.open, os.stat, os.unlink, os.rmdir}.issubset(os.supports_dir_fd)):
+        return 0, 0
+    try:
+        SCRATCH_DIR.lstat()
+    except FileNotFoundError:
+        if verbose:
+            print("scratch: no directory, nothing to clean")
+        return 0, 0
+    try:
+        root = _cleanup_directory(SCRATCH_DIR)
+        with _cleanup_guard(dry_run) as active:
+            fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                if not os.path.samestat(root.lstat(), os.fstat(fd)):
+                    raise ValueError("scratch root changed")
+                return _auto_clean_locked(
+                    root, fd, active,
+                    now=time.time() if now is None else now,
+                    max_age=eff_age,
+                    max_bytes=eff_cap,
+                    dry_run=dry_run,
+                    verbose=verbose,
+                )
+            finally:
+                os.close(fd)
+    except (Busy, ValueError, OSError, RecursionError, OverflowError, RuntimeError) as exc:
+        if verbose:
+            raise RuntimeError(f"scratch kept: {exc}") from exc
+        return 0, 0
+
+
+def cmd_clean(tid=None, *, dry_run=False, keep_recent=None, orphans=False, force_clean=False, auto=False):
+    if auto:
+        auto_clean_scratch(dry_run=dry_run, verbose=True)
+        return EXIT_DONE
     if force_clean and not tid:
         raise ValueError("--force-clean requires an exact task ID")
     if orphans and not dry_run:
@@ -8341,6 +8620,8 @@ def parse_cli(argv=None):
     selection = p_clean.add_mutually_exclusive_group()
     selection.add_argument("--task", type=_clean_tid, metavar="TID", help="one exact closed task (no recent protection)")
     selection.add_argument("--all-closed", action="store_true", help="scan closed tasks (default for preview)")
+    selection.add_argument("--auto", action="store_true",
+                           help="run automatic retention (prune >24h completed/stale entries and enforce 2GB cap)")
     p_clean.add_argument("--keep-recent", type=_nonnegative, metavar="N", help="protect N recently closed tasks (default 3)")
     p_clean.add_argument("--dry-run", action="store_true", help="report decisions and byte counts without writes")
     p_clean.add_argument("--orphans", action="store_true", help="identify unknown IDs in preview only; never remove them")
@@ -8377,10 +8658,10 @@ def parse_cli(argv=None):
     if args.cmd == "clean":
         if args.orphans and not args.dry_run:
             p_clean.error("--orphans requires --dry-run; unknown tasks are never deleted")
-        if args.task and args.keep_recent is not None:
+        if (args.task or args.auto) and args.keep_recent is not None:
             p_clean.error("--keep-recent applies to --all-closed only")
-        if not (args.task or args.all_closed or args.dry_run):
-            p_clean.error("choose --task TID or --all-closed, or preview with --dry-run")
+        if not (args.task or args.all_closed or args.auto or args.dry_run):
+            p_clean.error("choose --task TID, --all-closed, or --auto, or preview with --dry-run")
     return args
 
 
@@ -8414,7 +8695,8 @@ def main(argv=None):
         if args.cmd == "close":
             return cmd_close(args.tid, args.message, keep_scratch=args.keep_scratch, force_clean=args.force_clean)
         if args.cmd == "clean":
-            return cmd_clean(args.task, dry_run=args.dry_run, keep_recent=args.keep_recent, orphans=args.orphans)
+            return cmd_clean(args.task, dry_run=args.dry_run, keep_recent=args.keep_recent,
+                             orphans=args.orphans, auto=args.auto)
         if args.cmd == "release":
             return cmd_release(args.tid, args.release_all)
         if args.cmd == "status":

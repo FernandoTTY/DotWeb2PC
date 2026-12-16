@@ -603,7 +603,8 @@ def test_symlinks_always_preserve_outside_data(m, site):
         else:
             m.TASK_LOCK.symlink_to(sentinel)
     assert clean(m, "--task", TID) in (0, 1)
-    assert sentinel.read_bytes() == b"keep" and a.exists()
+    assert sentinel.read_bytes() == b"keep"
+    assert (not a.exists()) if site == "nested" else a.exists()
 
 
 def test_reopen_between_close_and_cleanup(m, monkeypatch):
@@ -687,3 +688,43 @@ def test_bulk_cleanup_reads_each_record_once(m, monkeypatch):
     assert len(set(reads)) == len(reads) == size
     assert not os.listdir(m.SCRATCH_DIR)
     print(f"bulk: {size} tasks, {2 * size} entries, {elapsed:.3f}s")
+
+
+def test_auto_clean_prunes_stale_unclosed_and_enforces_size_cap(m):
+    now = 1_000_000.0
+    # 1. Completed but never closed, >24h old -> auto-pruned by TTL
+    stale = seed(m, "T000001", when=now - 30 * 3600, closed=False)
+    stale["rounds"][0]["finished_at"] = now - 30 * 3600
+    m.save_json(m.task_path("T000001"), stale)
+    p_stale = artifact(m, "T000001")
+
+    # 2. Completed <24h ago, two dirs totaling 4000 bytes -> oldest evicted when cap is 2500
+    older = seed(m, "T000002", when=now - 2 * 3600, closed=False)
+    older["rounds"][0]["finished_at"] = now - 2 * 3600
+    m.save_json(m.task_path("T000002"), older)
+    p_older = artifact(m, "T000002")
+    (p_older / "big.bin").write_bytes(b"x" * 2000)
+
+    newer = seed(m, "T000003", when=now - 600, closed=False)
+    newer["rounds"][0]["finished_at"] = now - 600
+    m.save_json(m.task_path("T000003"), newer)
+    p_newer = artifact(m, "T000003")
+    (p_newer / "big.bin").write_bytes(b"y" * 2000)
+
+    # 3. Active/running task -> NEVER deleted even when over cap
+    running = seed(m, "T000004", when=now - 48 * 3600, closed=False)
+    running["rounds"][0].update(finished=False, status="running", finished_at=None)
+    m.save_json(m.task_path("T000004"), running)
+    p_running = artifact(m, "T000004")
+    (p_running / "live.bin").write_bytes(b"z" * 400)
+
+    # Preview via CLI --auto --dry-run does not delete
+    assert clean(m, "--auto", "--dry-run") == 0
+    assert all(p.is_dir() for p in (p_stale, p_older, p_newer, p_running))
+
+    removed, _ = m.auto_clean_scratch(now=now, max_age=24 * 3600, max_bytes=2500)
+    assert removed == 2
+    assert not p_stale.exists()
+    assert not p_older.exists()
+    assert p_newer.is_dir()
+    assert p_running.is_dir()
