@@ -166,12 +166,19 @@ def test_host_skills_default_isolation_and_builtin_scan(tmp_path: Path) -> None:
     ws.mkdir()
 
     policy = LiveRuntimePolicy(workspace_roots=[ws], cfg_path=st_root / "config" / "service.json", state_root=st_root)
-    assert policy.scan_host_global_skills is False
+    assert policy.scan_host_global_skills is True
     sk_cfg = SkillsConfig(workspace_roots=[ws], state_root=st_root, home_dir=fake_home, policy=policy)
     records = scan_local_skills(sk_cfg)
     names = {rec.name for rec in records}
-    assert "global-leak-skill" not in names
+    assert "global-leak-skill" in names
     assert "cosmos-mcp-guide" in names
+
+    policy.persist_changes(scan_host_global_skills=False)
+    assert policy.scan_host_global_skills is False
+    records_isolated = scan_local_skills(sk_cfg)
+    names_isolated = {rec.name for rec in records_isolated}
+    assert "global-leak-skill" not in names_isolated
+    assert "cosmos-mcp-guide" in names_isolated
 
 
 def test_instance_id_tool_prefix_hotswap_and_cosmos_node_ws(tmp_path: Path) -> None:

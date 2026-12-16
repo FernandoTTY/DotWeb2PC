@@ -445,6 +445,7 @@ def test_http_mcp_oauth_pkce_preview_and_annotation_modes(tmp_path: Path) -> Non
         public_url=public_base,
         port=18096,
         cli_state_dir=str(st_dir),
+        tier_key="tier3_workspace_dev",
         workspace_roots=[ws_dir],
     )
     conn_txt = (st_dir / "连接信息_CONNECTION_INFO.txt").read_text(encoding="utf-8")

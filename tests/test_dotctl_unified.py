@@ -448,7 +448,7 @@ def test_astra_guide_merges_local_overlay_and_is_idempotent(tmp_path: Path, monk
     out_env = mod.astra_guide()
     assert "来自环境变量优先叠加" in out_env
     assert "来自 DOT_WORK 的本地配置" not in out_env
-    assert "## 本机环境与个人配置" in out_env
+    assert "## 个人版工作守则（本机环境与个人配置）" in out_env
 
 
 def test_astra_guide_auto_detects_local_env_when_no_local_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

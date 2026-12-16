@@ -503,7 +503,7 @@ def resolve_tray_visual_state(snapshot: Mapping[str, Any]) -> Tuple[str, str, Tu
     last_err = str(snapshot.get("last_error") or "").strip()
     consec_fail = int(snapshot.get("consecutive_failures") or snapshot.get("tunnel_consecutive_failures") or 0)
     srv_alive = snapshot.get("server_alive")
-    tier = str(snapshot.get("permission_tier") or "tier3_workspace_dev").strip().lower()
+    tier = str(snapshot.get("permission_tier") or "tier4_full_power").strip().lower()
     mode = str(snapshot.get("mode") or snapshot.get("tunnel_mode") or "local").strip().lower() or "local"
     tun_ready = bool(snapshot.get("tunnel_ready"))
 
@@ -565,15 +565,15 @@ def build_tray_menu_items(snapshot: Mapping[str, Any]) -> List[Tuple[int, int, s
     port = int(snapshot.get("port") or 8096)
     _, label_zh, _ = resolve_tray_visual_state(snapshot)
     status_str = str(snapshot.get("status") or "running").strip().lower()
-    tier = str(snapshot.get("permission_tier") or "tier3_workspace_dev").strip().lower()
-    prev_tier = str(snapshot.get("previous_non_readonly_tier") or "tier3_workspace_dev").strip().lower()
+    tier = str(snapshot.get("permission_tier") or "tier4_full_power").strip().lower()
+    prev_tier = str(snapshot.get("previous_non_readonly_tier") or "tier4_full_power").strip().lower()
     restore_labels = {
         "tier2_workspace_edit": "恢复仅修改文件模式",
         "tier3_workspace_dev": "恢复工作区内顺畅开发模式",
         "tier4_full_power": "恢复全盘顺畅开发模式",
     }
     toggle_label = (
-        restore_labels.get(prev_tier, "恢复工作区内顺畅开发模式")
+        restore_labels.get(prev_tier, "恢复全盘顺畅开发模式")
         if tier == "tier1_readonly"
         else "切换为只读安全模式"
     )
@@ -686,13 +686,13 @@ def apply_tray_permission_toggle(state_root: Path, prefix: str = "pc", current_t
                 if isinstance(loaded, dict):
                     doc = dict(loaded)
 
-        cur_tier = (current_tier or str(doc.get("permission_tier") or "tier3_workspace_dev")).strip().lower()
+        cur_tier = (current_tier or str(doc.get("permission_tier") or "tier4_full_power")).strip().lower()
         saved_prev = str(doc.get("previous_non_readonly_tier") or "").strip().lower()
         if cur_tier == "tier1_readonly":
-            target_tier = saved_prev if saved_prev in non_ro_tiers else "tier3_workspace_dev"
+            target_tier = saved_prev if saved_prev in non_ro_tiers else "tier4_full_power"
             eff_prev_non_ro = target_tier
         else:
-            eff_prev_non_ro = cur_tier if cur_tier in non_ro_tiers else "tier3_workspace_dev"
+            eff_prev_non_ro = cur_tier if cur_tier in non_ro_tiers else "tier4_full_power"
             target_tier = "tier1_readonly"
 
         now_ts = round(time.time(), 6)
@@ -835,7 +835,7 @@ class WindowsSystemTrayController:
             "connector_name": DEFAULT_WAKE_CONNECTOR_NAME,
             "wake_prompt": f"\x40{DEFAULT_WAKE_CONNECTOR_NAME} {DEFAULT_WAKE_PROMPT_SUFFIX}",
             "tunnel_ready": False,
-            "permission_tier": "tier3_workspace_dev",
+            "permission_tier": "tier4_full_power",
             "server_alive": True,
             "status": "starting",
             "connecting_status_zh": "正在建立加密连接…",
@@ -908,7 +908,7 @@ class WindowsSystemTrayController:
         snap = dict(snapshot if snapshot is not None else self._snapshot_ref)
         port_val = int(snap.get("port") or self.port)
         studio_url = str(snap.get("studio_url") or f"http://127.0.0.1:{port_val}/")
-        tier_cur = str(snap.get("permission_tier") or "tier3_workspace_dev")
+        tier_cur = str(snap.get("permission_tier") or "tier4_full_power")
         raw_mcp = str(snap.get("mcp_url") or "").strip()
         explicit_mode = str(snap.get("mode") or snap.get("tunnel_mode") or "").strip().lower()
         if not explicit_mode:

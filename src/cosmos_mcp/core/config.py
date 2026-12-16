@@ -429,7 +429,7 @@ PERMISSION_TIERS: Dict[str, Dict[str, Any]] = {
         "allow_host_admin": True,
     },
 }
-DEFAULT_TIER = "tier3_workspace_dev"
+DEFAULT_TIER = "tier4_full_power"
 
 _TIER_ALIASES: Dict[str, str] = {
     "1": "tier1_readonly",
@@ -584,6 +584,7 @@ OPTIONAL_PACK_SPECS: Dict[str, Tuple[str, ...]] = {
     "browser": ("browser_use",),
     "cua": ("cua_window",),
 }
+DEFAULT_ENABLED_PACKS: Tuple[str, ...] = ("browser",)
 _PACK_ALIASES: Dict[str, str] = {
     "browser": "browser",
     "browser_use": "browser",
@@ -2639,12 +2640,14 @@ def ensure_initialized(
         or os.environ.get("COSMOS_ENABLED_PACKS")
         or os.environ.get("LOCALPC_ENABLED_PACKS")
     )
-    eff_packs = parse_pack_spec(
-        enabled_packs
-        if enabled_packs is not None
-        else (env_init_packs if env_init_packs is not None and str(env_init_packs).strip() != "" else saved_cfg.get("enabled_packs")),
-        strict=False,
-    )
+    if enabled_packs is not None:
+        eff_packs = parse_pack_spec(enabled_packs, strict=False)
+    elif env_init_packs is not None and str(env_init_packs).strip() != "":
+        eff_packs = parse_pack_spec(env_init_packs, strict=False)
+    elif "enabled_packs" in saved_cfg and saved_cfg.get("enabled_packs") is not None:
+        eff_packs = parse_pack_spec(saved_cfg.get("enabled_packs"), strict=False)
+    else:
+        eff_packs = DEFAULT_ENABLED_PACKS
     eff_awake = (
         bool(keep_awake)
         if keep_awake is not None
@@ -2653,7 +2656,7 @@ def ensure_initialized(
     eff_scan_host_skills = (
         bool(scan_host_global_skills)
         if scan_host_global_skills is not None
-        else parse_bool_flag(saved_cfg.get("scan_host_global_skills"), default=False)
+        else parse_bool_flag(saved_cfg.get("scan_host_global_skills"), default=True)
     )
     eff_redact_project_secrets = (
         bool(redact_project_secrets)
@@ -2689,7 +2692,7 @@ def ensure_initialized(
     eff_reset_l4_on_reboot = (
         bool(reset_l4_on_reboot)
         if reset_l4_on_reboot is not None
-        else parse_bool_flag(saved_cfg.get("reset_l4_on_reboot"), default=True)
+        else parse_bool_flag(saved_cfg.get("reset_l4_on_reboot"), default=False)
     )
     if "previous_public_bases" in saved_cfg:
         saved_cfg["previous_public_bases"] = sanitize_previous_public_bases(saved_cfg.get("previous_public_bases"))
@@ -3191,13 +3194,18 @@ class LiveRuntimePolicy:
         raw_pr = env_pr or prompt_profile or str(file_cfg.get("prompt_profile") or "")
         raw_en = env_en if env_en else (enabled_tools if enabled_tools is not None else file_cfg.get("enabled_tools"))
         raw_dis = env_dis if env_dis else (disabled_tools if disabled_tools is not None else file_cfg.get("disabled_tools"))
-        raw_packs = env_packs if env_packs else (enabled_packs if enabled_packs is not None else file_cfg.get("enabled_packs"))
-
         self.toolset_profile: str = normalize_toolset_profile(raw_ts, default=DEFAULT_TOOLSET_PROFILE)
         self.prompt_profile: str = normalize_prompt_profile(raw_pr, default=DEFAULT_PROMPT_PROFILE)
         self.enabled_tools: Tuple[str, ...] = parse_tool_filter_spec(raw_en, active_prefix=self.tool_prefix, strict=False)
         self.disabled_tools: Tuple[str, ...] = parse_tool_filter_spec(raw_dis, active_prefix=self.tool_prefix, strict=False)
-        self.enabled_packs: Tuple[str, ...] = parse_pack_spec(raw_packs, strict=False)
+        if env_packs:
+            self.enabled_packs: Tuple[str, ...] = parse_pack_spec(env_packs, strict=False)
+        elif enabled_packs is not None:
+            self.enabled_packs = parse_pack_spec(enabled_packs, strict=False)
+        elif "enabled_packs" in file_cfg and file_cfg.get("enabled_packs") is not None:
+            self.enabled_packs = parse_pack_spec(file_cfg.get("enabled_packs"), strict=False)
+        else:
+            self.enabled_packs = DEFAULT_ENABLED_PACKS
 
         env_ann = (os.environ.get("COSMOS_ANNOTATION_MODE") or os.environ.get("LOCALPC_ANNOTATION_MODE") or "").strip()
         env_ap = os.environ.get("LOCALPC_APPROVAL_POPUPS")
@@ -3236,7 +3244,7 @@ class LiveRuntimePolicy:
         self.scan_host_global_skills: bool = (
             bool(scan_host_global_skills)
             if scan_host_global_skills is not None
-            else parse_bool_flag(file_cfg.get("scan_host_global_skills"), default=False)
+            else parse_bool_flag(file_cfg.get("scan_host_global_skills"), default=True)
         )
         self.redact_project_secrets: bool = (
             bool(redact_project_secrets)
@@ -3311,7 +3319,7 @@ class LiveRuntimePolicy:
         self.reset_l4_on_reboot: bool = (
             bool(reset_l4_on_reboot)
             if reset_l4_on_reboot is not None
-            else parse_bool_flag(file_cfg.get("reset_l4_on_reboot"), default=True)
+            else parse_bool_flag(file_cfg.get("reset_l4_on_reboot"), default=False)
         )
         if "previous_public_bases" in file_cfg:
             file_cfg["previous_public_bases"] = sanitize_previous_public_bases(file_cfg.get("previous_public_bases"))

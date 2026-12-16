@@ -42,7 +42,7 @@ This directory hosts **WebAI2PC**'s step-by-step tutorials, search-intent topic 
 
 ## 5. Quick Reference: 16 Default Built-In Tools
 
-The default tool prefix is `pc_` (for multi-device setups, you can hot-change it in the console or via `--tool-prefix`). Two optional extension packs are disabled by default and can be hot-enabled on demand: `browser` (managed browser `pc_browser_use`) and Windows `desktop` (background window control `pc_cua_window`):
+The default tool prefix is `pc_` (for multi-device setups, you can hot-change it in the console or via `--tool-prefix`). Two extension packs can be hot-toggled: `browser` (managed browser `pc_browser_use`, enabled by default) and Windows `desktop` (background window control `pc_cua_window`, disabled by default):
 
 | Tool Name | Category | Description |
 | :- | :- | :- |
@@ -53,7 +53,7 @@ The default tool prefix is `pc_` (for multi-device setups, you can hot-change it
 | `pc_read_file` | Read-only | Read code by line ranges, view local images directly, extract PDF / `.docx` / `.xlsx` / `.pptx` |
 | `pc_batch_probe` | Read-only | Run a single deterministic Python aggregation probe inside a restricted read-only sandbox |
 | `pc_web_research` | Read-only | Run local public web and GitHub code searches |
-| `pc_skill_hub` | Read-only | Search workspace and managed skill libraries (isolates external global skill directories by default) |
+| `pc_skill_hub` | Read-only | Search workspace, managed, and host global skill libraries (external scan enabled read-only by default; toggleable) |
 | `pc_edit_file` | File Edit | Patch code replacements, format-preserving `.docx` edits, `.xlsx` cell edits (with lock protection & pre-edit snapshots) |
 | `pc_write_file` | File Edit | Create or write files (pre-edit snapshot + syntax validation) |
 | `pc_manage_files` | File Mgmt | Directory & file operations (deletions move to `<state_root>/trash`, supports `undo` / `redo`) |

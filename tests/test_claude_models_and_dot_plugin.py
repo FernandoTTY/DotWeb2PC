@@ -4502,7 +4502,7 @@ class BundledDotCtlAndDeployPromptTest(unittest.TestCase):
         merged = plugin.compose_with_local_overlay(base, local)
         self.assertIn(plugin.LOCAL_OVERLAY_START, merged)
         self.assertIn(plugin.LOCAL_OVERLAY_END, merged)
-        self.assertIn("## 本机环境与个人配置", merged)
+        self.assertIn("## 个人版工作守则（本机环境与个人配置）", merged)
         self.assertIn(local, merged)
         self.assertTrue(merged.endswith("\n"))
 
@@ -4528,7 +4528,7 @@ class BundledDotCtlAndDeployPromptTest(unittest.TestCase):
         headed_local = "## 本机环境\n\n- Python: /usr/bin/python3"
         merged_headed = plugin.compose_with_local_overlay(base, headed_local)
         self.assertIn("## 本机环境\n\n- Python: /usr/bin/python3", merged_headed)
-        self.assertNotIn("## 本机环境与个人配置", merged_headed)
+        self.assertNotIn("## 个人版工作守则（本机环境与个人配置）", merged_headed)
 
         # Custom heading is used when local text has no leading Markdown heading.
         merged_custom = plugin.compose_with_local_overlay(base, "- 规则 A", heading="### 自定义本机说明")
@@ -4625,6 +4625,8 @@ class BundledDotCtlAndDeployPromptTest(unittest.TestCase):
                 res = plugin.build_agent_deploy_prompt(harness=harness, browser="firefox", kit_dir="~/.cosmos-mcp")
                 prompt = res["prompt"]
                 for token in (
+                    "个人版工作守则",
+                    "项目版工作守则",
                     "本机环境 DIY 补齐",
                     "ASTRA-GUIDE.local.md",
                     "RELAY-LOCAL.md",

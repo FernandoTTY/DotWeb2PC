@@ -565,7 +565,13 @@ def test_tri_layer_alignment_details_sessions_readonly_ws_ssh_key_secret_and_doc
 
             sess_map = {s["client_id"]: s["scope_label"] for s in st["authorized_sessions"]}
             assert sess_map["chatgpt-ro-1"] == "仅只读权限"
-            assert sess_map["gemini-dev-1"] == "工作区内顺畅开发"
+            assert sess_map["gemini-dev-1"] == "全盘顺畅开发（不限目录）"
+
+            r_l3 = client.post("/api/studio/tools-safety", headers=hdrs, json={"safety_mode": "full_dev"})
+            assert r_l3.status_code == 200
+            sess_l3 = {s["client_id"]: s["scope_label"] for s in r_l3.json()["authorized_sessions"]}
+            assert sess_l3["chatgpt-ro-1"] == "仅只读权限"
+            assert sess_l3["gemini-dev-1"] == "工作区内顺畅开发"
 
             r_fp = client.post("/api/studio/tools-safety", headers=hdrs, json={"safety_mode": "full_power"})
             assert r_fp.status_code == 200

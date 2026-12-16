@@ -1569,6 +1569,8 @@ def test_routes_agent_deploy_prompt_includes_diy_and_browser_login_notes() -> No
         tool_prefix="pc",
     )
     prompt_single = res_single["prompt"]
+    assert "个人版工作守则" in prompt_single
+    assert "项目版工作守则" in prompt_single
     assert "本机环境 DIY 补齐" in prompt_single
     assert "ASTRA-GUIDE.local.md" in prompt_single
     assert "RELAY-LOCAL.md" in prompt_single
@@ -1580,7 +1582,7 @@ def test_routes_agent_deploy_prompt_includes_diy_and_browser_login_notes() -> No
         tool_prefix="pc",
     )
     prompt_pool = res_pool["prompt"]
-    assert "6. 本机环境 DIY 补齐" in prompt_pool
+    assert "6. 生成「个人版工作守则」与本机环境 DIY 补齐" in prompt_pool
     assert "7. 自检与收尾交付" in prompt_pool
     assert "第 7 步生成连接指令后" in prompt_pool
     assert "新号先完成 Dot 起名引导" in prompt_pool

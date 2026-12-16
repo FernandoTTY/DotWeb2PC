@@ -18,7 +18,13 @@ import stat
 import time
 from typing import Any
 
-from cosmos_mcp.core.config import load_config, parse_bool_flag, parse_pack_spec, resolve_state_root
+from cosmos_mcp.core.config import (
+    DEFAULT_ENABLED_PACKS,
+    load_config,
+    parse_bool_flag,
+    parse_pack_spec,
+    resolve_state_root,
+)
 from cosmos_mcp.core.fs_tx import MultiFileLock, atomic_write_json, atomic_write_text, get_file_lock
 
 _LOGGER = logging.getLogger(__name__)
@@ -139,12 +145,14 @@ _LEGACY_GUIDE_SHA256: dict[str, frozenset[str]] = {
         "7aff05be3cef7e244e6cab45416d00db46e93efa0c30d7c085bc61900c401727",
         "4d54a66ac30f2bfe5e9bfc34301e768a49b1e9748a88e8318a8f8d3b065cb80b",
         "d4f1e2e0df3ddd2272f33e22737dcb59189c87f69cd827e9a2faa077b6bda18c",
+        "6af81053448239dcc02fcdbe3067e2dbff9e775426835c2cd9bfcba86a44d2f6",
     }),
     "codex": frozenset({
         "6a35334022917949b6d15d7f8e838900a5e0465d570fd95c67ccbb138a9fb6f6",
         "556cd95cf9d1417abd951fbc45297c8618ca508707df51fda2ba0fca8120902f",
         "aae13dab0a2372d7287c84a6ba481da61bf71663403348895ca78718aaa6a4d4",
         "3f18dc2659fd6a6ab3d9212c7042c052dba787ac9a82c98dcd499132dd13790a",
+        "19ae2ee99e026f088ef6b847858656aab205a8b4e8ade4e9490394468aeaeb31",
     }),
 }
 _ALL_LEGACY_GUIDE_SHA256 = frozenset().union(*_LEGACY_GUIDE_SHA256.values())
@@ -188,17 +196,20 @@ _LEGACY_BUNDLED_SHA256: dict[str, frozenset[str]] = {
         "c98403335ffb9332b04e34c1ea381fde0b7c57f8084d6a4e0377399297396dd1",
         "c5fd7b63b469b6871231bcf4db9ded9ecabc87730e5d5ceeb437bb474c1cb1de",
         "b9a8717d8e8d47951924ae197190770c252947d879e53699034ac0bea97b361f",
+        "f41d2efab51cbf08d19e169ffa6d8e2aaafccc9974c011d2dbc932f48402002b",
     }),
     "RELAY-CLAUDE.md": frozenset({
         "e982570899b001410c52355b795af1664fff505945c31514b752f39f1a0ea5f9",
         "39998249f78a8f33efe294d578598feb6419c6fd5f0811c866b353b02dbaadb2",
         "ef1ba248ae49c55a2745a1c0c02dc081ae7aa533d4433690d5fb887279221199",
         "7446b272d67956099509ef84727cc567afa0bb7bf5445965f3296373ca3fe05d",
+        "043e0a60623f2969932b922ae1fce528ebcfca664f566be94f5b791e2af6f10d",
     }),
     "RELAY-CODEX.md": frozenset({
         "64d1f4ccc17be3a58dca9392e74b616b28fd774a2638cbd44039ef7c2a222c57",
         "5f411f88270c5f7ea30f9368f9b05b8b78fab4a38798ecb3b9e34cecbcf56a52",
         "8e3f4e3db8626231a2ed698c696405ae244dfe889d24837c070593a404a10c78",
+        "2b5735fa8bad928df1986f3ce84dcc31f2e1b16307ac24563145d05352f5c4ad",
     }),
     "BROWSER-ADAPTERS.md": frozenset({
         "11097852693d02584d1d27ce92e9fb575b616a5c222c5e3228fc9c4f3970509d",
@@ -570,8 +581,13 @@ def get_dot_agent_plugin_status(state_dir: str | Path | None) -> dict:
     flags = config["features"]
     harness = config["harness"]
     service = load_config(root)
-    browser = "browser" in parse_pack_spec(service.get("enabled_packs"))
-    resets = parse_bool_flag(service.get("reset_l4_on_reboot"), default=True)
+    raw_packs = (
+        service.get("enabled_packs")
+        if ("enabled_packs" in service and service.get("enabled_packs") is not None)
+        else DEFAULT_ENABLED_PACKS
+    )
+    browser = "browser" in parse_pack_spec(raw_packs)
+    resets = parse_bool_flag(service.get("reset_l4_on_reboot"), default=False)
     features = []
     for key, (name, description) in _FEATURES.items():
         if key == "browser_pack":
@@ -1667,7 +1683,7 @@ def compose_with_local_overlay(
     base_text: str,
     local_text: str,
     *,
-    heading: str = "## 本机环境与个人配置",
+    heading: str = "## 个人版工作守则（本机环境与个人配置）",
 ) -> str:
     """Merge base template text with an optional local overlay section idempotently.
 
@@ -2042,16 +2058,16 @@ def build_agent_deploy_prompt(
                 "该号授权验收并关掉登录窗口后，再运行 `dotctl.py --account <ID> launch` 与 `dotctl.py --account <ID> status` 自检（确认已登录、Dot 页面就绪）。"
             )
     step_items.append(
-        "本机环境 DIY 补齐（个人配置与项目母本分离存放）：先自动探测本机环境，再向我逐项确认以下 5 项设备与工作区情况：\n"
+        "生成「个人版工作守则」与本机环境 DIY 补齐（个人版与项目版分离存放）：工作守则分为两份——项目版工作守则（`ASTRA-GUIDE.md`，随版本升级统一更新，保持通用开发规范一致）与个人版工作守则（`ASTRA-GUIDE.local.md`，只记录你的个人工作环境与习惯，后续升级项目版时绝不覆盖）。先自动探测本机环境，再向我逐项确认以下 5 项设备与工作区情况：\n"
         "   1) 操作系统与是否运行在虚拟机 / WSL（若是虚拟机，确认宿主系统与共享目录映射，如 Linux 共享挂载点 <-> 宿主 `~/` 或盘符）；\n"
         "   2) 常用项目工作区根目录与 ChatGPT 中的 MCP 插件名称（默认 `@DotWeb2PC` 或我自定义的插件名）；\n"
         "   3) 宿主桥接脚本（`onmac` / `onwin`）路径及适用工具链（如 Flutter / Dart / Rust / Xcode / MSVC / .NET 等）；\n"
         "   4) 本机已安装与缺失的常用工具（如 `node`、`npm`、`rg`、`python3`、Playwright Python 路径）及缺失时的替代检查方式；\n"
         "   5) 我常用的项目级验证命令或特殊约束。\n"
-        "   确认后，将结果分别写入独立的本机补充文件：\n"
-        f"   - `{eff_kit_dir}/{ASTRA_GUIDE_LOCAL_FILENAME}`（或工作目录 `<DOTBOT_WORK_DIR>/{ASTRA_GUIDE_LOCAL_FILENAME}`，供 `dotctl.py` 每次生成任务书时自动与 `ASTRA-GUIDE.md` 合并）；\n"
-        f"   - `{eff_kit_dir}/{RELAY_LOCAL_FILENAME}`（并合并到最终生效的 `{relay_target}` 传话代理文件末尾的 `{LOCAL_OVERLAY_START}` ... `{LOCAL_OVERLAY_END}` 区块中）。\n"
-        "   说明：个人/本机配置与项目版母本分开放，之后升级项目版守则或传话代理时不会被覆盖，使用时自动合并生效。"
+        "   确认后，将结果分别写入独立的个人版文件：\n"
+        f"   - 个人版工作守则：`{eff_kit_dir}/{ASTRA_GUIDE_LOCAL_FILENAME}`（或工作目录 `<DOTBOT_WORK_DIR>/{ASTRA_GUIDE_LOCAL_FILENAME}`，供 `dotctl.py` 每次派发 Astra 生成任务书或发布守则时自动与项目版 `ASTRA-GUIDE.md` 合并）；\n"
+        f"   - 个人版传话配置：`{eff_kit_dir}/{RELAY_LOCAL_FILENAME}`（并合并到最终生效的 `{relay_target}` 传话代理文件末尾的 `{LOCAL_OVERLAY_START}` ... `{LOCAL_OVERLAY_END}` 区块中）。\n"
+        "   说明：个人版工作守则与项目版工作守则分开放，之后升级项目版守则或传话代理时不会被覆盖，使用时自动合并生效。"
     )
     if selected_browser == "api":
         final_auth_tail = (

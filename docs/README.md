@@ -39,7 +39,7 @@
 
 ## 5. 默认 16 项内置工具速查
 
-默认工具前缀为 `pc_`（多设备接入可在控制台或通过 `--tool-prefix` 热修改），另有默认关闭、按需热开启的 `browser`（受管浏览器 `pc_browser_use`）与 Windows `desktop`（后台窗口操控 `pc_cua_window`）两套可选扩展包：
+默认工具前缀为 `pc_`（多设备接入可在控制台或通过 `--tool-prefix` 热修改），另有默认开启的 `browser`（受管浏览器 `pc_browser_use`）与默认关闭、按需热开启的 Windows `desktop`（后台窗口操控 `pc_cua_window`）两套扩展包：
 
 | 工具名称 | 类别 | 功能说明 |
 | :- | :- | :- |
@@ -50,7 +50,7 @@
 | `pc_read_file` | 只读查询 | 分段读代码、直看本地图片、提取 PDF / `.docx` / `.xlsx` / `.pptx` |
 | `pc_batch_probe` | 只读查询 | 受限只读沙盒内单次运行确定性 Python 聚合探针 |
 | `pc_web_research` | 只读查询 | 本地执行公开网页与 GitHub 代码检索 |
-| `pc_skill_hub` | 只读查询 | 检索工作区与受管技能库（默认隔离外部全局技能目录） |
+| `pc_skill_hub` | 只读查询 | 检索工作区、受管技能库与本机全局技能目录（可按需关闭外部扫描） |
 | `pc_edit_file` | 文件修改 | 代码补丁替换、`.docx` 保留排版修改、`.xlsx` 单元格修改（带锁表保护与写前快照） |
 | `pc_write_file` | 文件修改 | 新建或写入文件（写前快照 + 语法检查） |
 | `pc_manage_files` | 文件管理 | 目录与文件操作（删除移入 `<state_root>/trash` 回收箱，支持 `undo` / `redo`） |

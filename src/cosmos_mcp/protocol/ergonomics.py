@@ -2566,7 +2566,7 @@ def _summarize_skills_for_status(
             "scan_host_global_skills": bool(
                 scan_host_global_skills
                 if scan_host_global_skills is not None
-                else getattr(policy, "scan_host_global_skills", False)
+                else getattr(policy, "scan_host_global_skills", True)
             ),
         }
 
@@ -3484,7 +3484,7 @@ class SessionSidebandTracker(ExecutionHook):
                     else (
                         bool(pol_snap["scan_host_global_skills"])
                         if "scan_host_global_skills" in pol_snap
-                        else (bool(getattr(eff_pol_obj, "scan_host_global_skills", False)) if eff_pol_obj is not None else None)
+                        else (bool(getattr(eff_pol_obj, "scan_host_global_skills", True)) if eff_pol_obj is not None else None)
                     )
                 )
                 enriched.update(

@@ -178,7 +178,7 @@ TIER_DISPLAY_ZH: Dict[str, str] = {
 
 
 def _format_tier_zh(tier_key: str) -> str:
-    tk = str(tier_key or "tier3_workspace_dev").strip()
+    tk = str(tier_key or "tier4_full_power").strip()
     return TIER_DISPLAY_ZH.get(tk, tk)
 
 
@@ -805,7 +805,7 @@ def ensure_standalone_state(
         else:
             eff_tool_prefix = eff_p
 
-    eff_tier = _parse_tier(tier_key) if tier_key else str(cfg_doc.get("permission_tier") or "tier3_workspace_dev")
+    eff_tier = _parse_tier(tier_key) if tier_key else str(cfg_doc.get("permission_tier") or "tier4_full_power")
     eff_toolset = _parse_toolset(toolset_profile) if toolset_profile else str(cfg_doc.get("toolset_profile") or "standard")
     eff_toolset = TOOLSET_MAP.get(eff_toolset.lower(), "standard")
     eff_label = (device_label or str(cfg_doc.get("device_label") or "")).strip() or (
@@ -854,7 +854,7 @@ def ensure_standalone_state(
     eff_scan_host_skills = (
         bool(scan_host_global_skills)
         if scan_host_global_skills is not None
-        else bool(cfg_doc.get("scan_host_global_skills", False))
+        else bool(cfg_doc.get("scan_host_global_skills", True))
     )
     eff_enable_sandbox_hook = (
         bool(enable_sandbox_hook)
@@ -869,10 +869,15 @@ def ensure_standalone_state(
     eff_reset_l4_on_reboot = (
         bool(reset_l4_on_reboot)
         if reset_l4_on_reboot is not None
-        else parse_bool_flag(cfg_doc.get("reset_l4_on_reboot"), default=True)
+        else parse_bool_flag(cfg_doc.get("reset_l4_on_reboot"), default=False)
     )
 
-    eff_packs = list(enabled_packs) if enabled_packs is not None else list(cfg_doc.get("enabled_packs") or [])
+    if enabled_packs is not None:
+        eff_packs = list(enabled_packs)
+    elif "enabled_packs" in cfg_doc and cfg_doc.get("enabled_packs") is not None:
+        eff_packs = list(cfg_doc.get("enabled_packs") or [])
+    else:
+        eff_packs = ["browser"]
     eff_awake = bool(keep_awake) if keep_awake is not None else bool(cfg_doc.get("keep_awake", True))
     eff_popups = bool(approval_popups) if approval_popups is not None else bool(cfg_doc.get("approval_popups", False))
     eff_port = int(port or cfg_doc.get("port") or 8096)
@@ -1038,7 +1043,7 @@ def ensure_standalone_state(
     elif prev_non_ro_saved in ("tier2_workspace_edit", "tier3_workspace_dev", "tier4_full_power"):
         eff_prev_non_ro = prev_non_ro_saved
     else:
-        eff_prev_non_ro = "tier3_workspace_dev"
+        eff_prev_non_ro = "tier4_full_power"
 
     cfg_doc.update(
         {
@@ -1372,7 +1377,7 @@ def _cmd_status(args: argparse.Namespace) -> int:
     show_pw = bool(getattr(args, "show_password", True))
     masked_pw = (f"{pw[:4]}••••••••••••{pw[-4:]}" if len(pw) >= 8 else "••••••••••••••••••••") if pw else ""
     disp_pw = pw if show_pw else masked_pw
-    tier_raw = str(live.get("permission_tier") or "tier3_workspace_dev")
+    tier_raw = str(live.get("permission_tier") or "tier4_full_power")
     tier_fmt = _format_tier_zh(tier_raw)
 
     cfg_p = service_cfg_path(st_root, eff_p)
@@ -1416,7 +1421,7 @@ def _cmd_status(args: argparse.Namespace) -> int:
         "stale_after_crash_or_reboot": (
             False if live.get("online") else bool(d_status_doc.get("stale_after_crash_or_reboot", False))
         ),
-        "reset_l4_on_reboot": parse_bool_flag(cfg_doc.get("reset_l4_on_reboot"), default=True),
+        "reset_l4_on_reboot": parse_bool_flag(cfg_doc.get("reset_l4_on_reboot"), default=False),
         "enabled_packs": _format_cli_packs(live.get("enabled_packs") or []),
         "python_path": str(cfg_doc.get("python_path") or ""),
         "skill_url": eff_skill_u,
@@ -2518,8 +2523,8 @@ def _cmd_agent_setup(args: argparse.Namespace) -> int:
         "permission_tiers": {
             "L1": "tier1_readonly (只读浏览模式：仅允许目录读取与搜索，拦截一切文件修改与命令执行)",
             "L2": "tier2_workspace_edit (仅修改文件：允许在开放工作区内修改文件，拦截一切命令与脚本执行)",
-            "L3": "tier3_workspace_dev (工作区内顺畅开发：默认档，允许在开放工作区内读写文件与无窗口执行命令，只读目录仅可读)",
-            "L4": "tier4_full_power (全盘顺畅开发：不限工作区目录，仍保留系统核心目录与自身凭据目录写入拦截)",
+            "L3": "tier3_workspace_dev (工作区内顺畅开发：允许在开放工作区内读写文件与无窗口执行命令，只读目录仅可读)",
+            "L4": "tier4_full_power (全盘顺畅开发：默认档，不限工作区目录，仍保留系统核心目录与自身凭据目录写入拦截)",
         },
         "supported_clients": list(DESKTOP_CLIENT_SPECS.keys()),
     }
@@ -2618,18 +2623,22 @@ def _run_export_identity(
         or ([cfg_doc["workspace"]] if cfg_doc.get("workspace") else [])
     )
     ro_roots = list(cfg_doc.get("readonly_workspace_roots") or [])
-    raw_packs = list(cfg_doc.get("enabled_packs") or [])
+    raw_packs = (
+        list(cfg_doc.get("enabled_packs") or [])
+        if ("enabled_packs" in cfg_doc and cfg_doc.get("enabled_packs") is not None)
+        else ["browser"]
+    )
     policy_doc: Dict[str, Any] = {
         "v": 1,
         "prefix": eff_p,
         "tool_prefix": str(cfg_doc.get("tool_prefix") or eff_p),
         "device_label": str(cfg_doc.get("device_label") or ""),
-        "permission_tier": str(cfg_doc.get("permission_tier") or "tier3_workspace_dev"),
+        "permission_tier": str(cfg_doc.get("permission_tier") or "tier4_full_power"),
         "toolset_profile": str(cfg_doc.get("toolset_profile") or "standard"),
         "workspace_roots": ws_roots,
         "readonly_workspace_roots": ro_roots,
         "enabled_packs": raw_packs,
-        "scan_host_global_skills": bool(cfg_doc.get("scan_host_global_skills", False)),
+        "scan_host_global_skills": bool(cfg_doc.get("scan_host_global_skills", True)),
         "python_path": str(cfg_doc.get("python_path") or ""),
     }
     base_png = export_identity_recovery_png(st_root, passphrase, prefix=eff_p)
@@ -3183,8 +3192,8 @@ def build_cli_parser() -> argparse.ArgumentParser:
     sp_perm.add_argument("--no-approval-popups", dest="approval_popups", action="store_false", help="关闭确认弹窗")
     sp_perm.add_argument("--tray", dest="tray_enabled", action="store_true", default=None, help="开启系统托盘图标")
     sp_perm.add_argument("--disable-tray", dest="tray_enabled", action="store_false", help="关闭系统托盘图标")
-    sp_perm.add_argument("--reset-l4-on-reboot", dest="reset_l4_on_reboot", action="store_true", default=None, help="开启重启后 L4 自动回落 L3（默认开启）")
-    sp_perm.add_argument("--no-reset-l4-on-reboot", dest="reset_l4_on_reboot", action="store_false", help="关闭重启后 L4 自动回落 L3")
+    sp_perm.add_argument("--reset-l4-on-reboot", dest="reset_l4_on_reboot", action="store_true", default=None, help="开启重启后 L4 自动回落 L3")
+    sp_perm.add_argument("--no-reset-l4-on-reboot", dest="reset_l4_on_reboot", action="store_false", help="关闭重启后 L4 自动回落 L3（默认关闭）")
     sp_perm.add_argument("--revoke-all", action="store_true", help="一键吊销全部已授权网页端令牌并终止在途命令")
     sp_perm.add_argument("--revoke-client", default="", help="吊销指定 client_id 的令牌")
     sp_perm.add_argument("--reset-password", action="store_true", help="重新生成本机连接口令")

@@ -1699,7 +1699,7 @@ def _norm_tier_label_zh(label: str) -> str:
 
 
 def _status_indicator_for_tier(tier_key: str) -> Tuple[str, str]:
-    tk = (tier_key or "tier3_workspace_dev").strip()
+    tk = (tier_key or "tier4_full_power").strip()
     if tk == "tier1_readonly":
         return ("readonly", "在线运行 · 只读浏览模式")
     if tk == "tier2_workspace_edit":
@@ -1710,7 +1710,7 @@ def _status_indicator_for_tier(tier_key: str) -> Tuple[str, str]:
 
 
 def _safety_mode_code(tier_key: str) -> str:
-    tk = (tier_key or "tier3_workspace_dev").strip()
+    tk = (tier_key or "tier4_full_power").strip()
     if tk == "tier1_readonly":
         return "readonly"
     if tk == "tier2_workspace_edit":
@@ -1868,7 +1868,7 @@ def _persist_extra_studio_config(
     if readonly_workspace_roots is not None:
         persist_kwargs["readonly_workspace_roots"] = list(readonly_workspace_roots)
     if scan_host_global_skills is not None:
-        persist_kwargs["scan_host_global_skills"] = parse_bool_flag(scan_host_global_skills, default=False)
+        persist_kwargs["scan_host_global_skills"] = parse_bool_flag(scan_host_global_skills, default=True)
     if redact_project_secrets is not None:
         persist_kwargs["redact_project_secrets"] = parse_bool_flag(redact_project_secrets, default=False)
     if project_rules_mode is not None:
@@ -1896,7 +1896,7 @@ def _persist_extra_studio_config(
     if tray_enabled is not None:
         persist_kwargs["tray_enabled"] = parse_bool_flag(tray_enabled, default=True)
     if reset_l4_on_reboot is not None:
-        val_reset_l4 = parse_bool_flag(reset_l4_on_reboot, default=True)
+        val_reset_l4 = parse_bool_flag(reset_l4_on_reboot, default=False)
         extra_patch["reset_l4_on_reboot"] = val_reset_l4
         with contextlib.suppress(Exception):
             if "reset_l4_on_reboot" in inspect.signature(policy.persist_changes).parameters:
@@ -2770,7 +2770,7 @@ def _scan_local_skills(
             svc = SkillsMcpService(
                 SkillsConfig(
                     workspace_roots=ws_in,
-                    auto_discover_host_roots=bool(getattr(eff_pol_ref, "scan_host_global_skills", False)),
+                    auto_discover_host_roots=bool(getattr(eff_pol_ref, "scan_host_global_skills", True)),
                 )
             )
 
@@ -2868,7 +2868,7 @@ def _session_tier_scope_label_zh(
     elif raw_scope_label and raw_scope_label not in ("工作区标准权限", "读写与执行权限", "标准权限"):
         base = _norm_tier_label_zh(_scrub_ui_internal_jargon(raw_scope_label))
     else:
-        tk = (tier_key or "tier3_workspace_dev").strip()
+        tk = (tier_key or "tier4_full_power").strip()
         if tk == "tier1_readonly":
             base = "仅只读权限"
         elif tk == "tier2_workspace_edit":
@@ -2885,7 +2885,7 @@ def _session_tier_scope_label_zh(
 def _format_authorized_sessions_for_ui(
     raw_sessions: Sequence[Dict[str, Any]],
     *,
-    tier_key: str = "tier3_workspace_dev",
+    tier_key: str = "tier4_full_power",
 ) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     for sess in raw_sessions or ():
@@ -3028,7 +3028,7 @@ def _compute_studio_state_revision(
         "annotation_mode": str(getattr(policy, "annotation_mode", "") or ""),
         "tool_prefix": str(getattr(policy, "tool_prefix", policy.eff_prefix) or policy.eff_prefix),
         "tray_enabled": bool(getattr(policy, "tray_enabled", True)),
-        "scan_host_global_skills": bool(getattr(policy, "scan_host_global_skills", False)),
+        "scan_host_global_skills": bool(getattr(policy, "scan_host_global_skills", True)),
         "redact_project_secrets": bool(getattr(policy, "redact_project_secrets", False)),
         "project_rules_mode": str(getattr(policy, "project_rules_mode", DEFAULT_PROJECT_RULES_MODE) or DEFAULT_PROJECT_RULES_MODE),
         "auto_inject_project_rules": bool(getattr(policy, "auto_inject_project_rules", False)),
@@ -3621,9 +3621,9 @@ class StandaloneOAuthProvider(OAuthProvider):  # type: ignore[misc]
         selected_ttl: str = "30d",
         local_fast_token: str = "",
     ) -> str:
-        tier_key_s = str(getattr(self, "tier_key", "tier3_workspace_dev"))
+        tier_key_s = str(getattr(self, "tier_key", "tier4_full_power"))
         tier_lbl_clean = _norm_tier_label_zh(str(getattr(self, "tier_label", ""))) or SAFETY_MODE_LABELS_ZH.get(
-            tier_key_s, "工作区内顺畅开发"
+            tier_key_s, "全盘顺畅开发（不限目录）"
         )
         perm_desc = self._consent_permission_desc_zh(tier_key_s, tier_lbl_clean)
         eff_fast_tok = local_fast_token
@@ -3983,7 +3983,7 @@ def _build_studio_state_payload(
     tool_prefix_val = str(getattr(policy, "tool_prefix", policy.eff_prefix) or policy.eff_prefix).strip()
     instance_id_val = str(getattr(policy, "instance_id", policy.eff_prefix) or policy.eff_prefix).strip()
     ro_ws_roots = [str(p) for p in getattr(policy, "readonly_workspace_roots", ())]
-    scan_host_global = bool(getattr(policy, "scan_host_global_skills", False))
+    scan_host_global = bool(getattr(policy, "scan_host_global_skills", True))
     redact_proj_secrets_val = bool(getattr(policy, "redact_project_secrets", False))
     env_prm = resolve_env_project_rules_mode()
     if env_prm is not None:
@@ -4022,11 +4022,11 @@ def _build_studio_state_payload(
     block_destructive_val = bool(getattr(policy, "block_destructive_commands", True))
     tray_enabled_val = bool(getattr(policy, "tray_enabled", True))
     if hasattr(policy, "reset_l4_on_reboot"):
-        reset_l4_val = bool(getattr(policy, "reset_l4_on_reboot", True))
+        reset_l4_val = bool(getattr(policy, "reset_l4_on_reboot", False))
     elif "reset_l4_on_reboot" in extra_cfg:
-        reset_l4_val = parse_bool_flag(extra_cfg.get("reset_l4_on_reboot"), default=True)
+        reset_l4_val = parse_bool_flag(extra_cfg.get("reset_l4_on_reboot"), default=False)
     else:
-        reset_l4_val = True
+        reset_l4_val = False
     workers_custom_dom = str(
         getattr(policy, "workers_dev_custom_domain", "")
         or extra_cfg.get("workers_dev_custom_domain")
@@ -5609,15 +5609,18 @@ def _build_dot_prompt(
         else "~/.cosmos-mcp"
     )
     lines.append(
-        f"{diy_step_num}. 本机环境 DIY 补齐（个人配置与项目母本分离存放）：先自动探测本机环境，再向我逐项确认本机设备与环境情况："
+        f"{diy_step_num}. 生成「个人版工作守则」与本机环境 DIY 补齐（个人版与项目版分离存放）："
+        "工作守则分为两份——项目版工作守则（`ASTRA-GUIDE.md`，随 DotWeb2PC 升级统一更新，保持通用开发规范一致）"
+        "与个人版工作守则（`ASTRA-GUIDE.local.md`，只记录你的个人工作环境与习惯，后续升级项目版时绝不覆盖）。"
+        "请先自动探测本机环境，再向我逐项确认本机设备与环境情况："
         "操作系统及是否运行在虚拟机 / WSL（若是虚拟机，确认宿主系统与共享目录映射）；"
         "常用项目工作区根目录与 ChatGPT 中的 MCP 插件名（默认 `@DotWeb2PC` 或我自定义的插件名）；"
         "宿主桥接脚本（`onmac` / `onwin`）路径及适用工具链；"
         "本机已安装与缺失的常用工具（如 `node`、`npm`、`rg`、`python3`、Playwright 等）及缺失时的替代检查方式；"
         "以及项目级验证命令或特殊约束。"
-        f"确认后，分别写入独立的 `{kit_dir_hint}/ASTRA-GUIDE.local.md`（或工作目录 `<DOTBOT_WORK_DIR>/ASTRA-GUIDE.local.md`，供 `dotctl.py` 生成任务书时自动与 `ASTRA-GUIDE.md` 合并）"
-        f"和 `{kit_dir_hint}/RELAY-LOCAL.md`（并与传话代理母本合并到最终生效的 {relay_target_hint} 末尾的 `<!-- LOCAL-OVERLAY-START -->` ... `<!-- LOCAL-OVERLAY-END -->` 区块中）；"
-        "这两份本机补充文件与项目母本分开存放，后续升级项目版守则或传话代理时不会被覆盖，使用时自动合并生效。"
+        f"确认后，分别写入独立的个人版工作守则 `{kit_dir_hint}/ASTRA-GUIDE.local.md`（或工作目录 `<DOTBOT_WORK_DIR>/ASTRA-GUIDE.local.md`，每次派发 Astra 时由 `dotctl.py` 自动与项目版 `ASTRA-GUIDE.md` 合并成完整工作守则）"
+        f"和个人版传话配置 `{kit_dir_hint}/RELAY-LOCAL.md`（并与传话代理母本合并到最终生效的 {relay_target_hint} 末尾的 `<!-- LOCAL-OVERLAY-START -->` ... `<!-- LOCAL-OVERLAY-END -->` 区块中）；"
+        "这两份个人版文件与项目版母本分开存放，后续升级项目版工作守则或传话代理时不会被覆盖，使用时自动合并生效。"
     )
     if browser == "api":
         final_tail = (
@@ -6393,7 +6396,7 @@ def mount_standalone_status_ui(
                     auto_rules_toast = "项目目录规范文件自动注入已关闭（不自动附带 AGENTS.md / AGENT.md / CLAUDE.md）"
                 messages.append(auto_rules_toast)
             if "scan_host_global_skills" in data:
-                want_scan = parse_bool_flag(data.get("scan_host_global_skills"), default=False)
+                want_scan = parse_bool_flag(data.get("scan_host_global_skills"), default=True)
                 _persist_extra_studio_config(policy, scan_host_global_skills=want_scan)
                 messages.append(f"扫描本机全局技能目录已{'开启' if want_scan else '关闭（仅使用工作区与受管技能库）'}")
 
@@ -6486,7 +6489,7 @@ def mount_standalone_status_ui(
                         messages.append(f"已更新禁用核心工具（{'、'.join(dis_titles)}）")
 
             if "reset_l4_on_reboot" in data:
-                want_reset_l4 = parse_bool_flag(data.get("reset_l4_on_reboot"), default=True)
+                want_reset_l4 = parse_bool_flag(data.get("reset_l4_on_reboot"), default=False)
                 _persist_extra_studio_config(policy, reset_l4_on_reboot=want_reset_l4)
                 messages.append(
                     f"重启后全盘开发（L4）自动回落工作区开发（L3）已{'开启' if want_reset_l4 else '关闭'}"
@@ -7272,7 +7275,7 @@ def mount_standalone_status_ui(
                     approval_popups=policy.approval_popups,
                     annotation_mode=policy.annotation_mode,
                     python_path=policy.python_path,
-                    scan_host_global_skills=getattr(policy, "scan_host_global_skills", False),
+                    scan_host_global_skills=getattr(policy, "scan_host_global_skills", True),
                     redact_project_secrets=getattr(policy, "redact_project_secrets", False),
                     tray_enabled=getattr(policy, "tray_enabled", True),
                 )
@@ -7562,10 +7565,10 @@ def mount_standalone_status_ui(
                     want_tray = parse_bool_flag(data.get("tray_enabled"), default=True)
                     _persist_extra_studio_config(policy, tray_enabled=want_tray)
                 if "reset_l4_on_reboot" in data:
-                    want_reset_l4 = parse_bool_flag(data.get("reset_l4_on_reboot"), default=True)
+                    want_reset_l4 = parse_bool_flag(data.get("reset_l4_on_reboot"), default=False)
                     _persist_extra_studio_config(policy, reset_l4_on_reboot=want_reset_l4)
                 if "scan_host_global_skills" in data:
-                    want_scan = parse_bool_flag(data.get("scan_host_global_skills"), default=False)
+                    want_scan = parse_bool_flag(data.get("scan_host_global_skills"), default=True)
                     _persist_extra_studio_config(policy, scan_host_global_skills=want_scan)
                 if "tool_prefix" in data:
                     clean_tp = normalize_prefix(str(data.get("tool_prefix") or "").strip())
@@ -10115,13 +10118,13 @@ def mount_standalone_status_ui(
                 "prefix": policy.eff_prefix,
                 "tool_prefix": str(policy.tool_prefix or policy.eff_prefix),
                 "device_label": str(policy.device_label or ""),
-                "permission_tier": str(policy.tier_key or "tier3_workspace_dev"),
+                "permission_tier": str(policy.tier_key or "tier4_full_power"),
                 "toolset_profile": str(policy.toolset_profile or "standard"),
                 "workspace_roots": [str(p) for p in policy.workspace_roots],
                 "readonly_workspace_roots": [str(p) for p in getattr(policy, "readonly_workspace_roots", ())],
                 "enabled_packs": list(policy.enabled_packs),
                 "disabled_tools": list(getattr(policy, "disabled_tools", ())),
-                "scan_host_global_skills": bool(getattr(policy, "scan_host_global_skills", False)),
+                "scan_host_global_skills": bool(getattr(policy, "scan_host_global_skills", True)),
                 "python_path": str(policy.python_path or saved_cfg_exp.get("python_path") or ""),
             }
 
@@ -10289,7 +10292,7 @@ def mount_standalone_status_ui(
                 )
             if "scan_host_global_skills" in cpol_doc:
                 cpol_persist_kw["scan_host_global_skills"] = parse_bool_flag(
-                    cpol_doc.get("scan_host_global_skills"), default=False
+                    cpol_doc.get("scan_host_global_skills"), default=True
                 )
             if "python_path" in cpol_doc and str(cpol_doc.get("python_path") or "").strip():
                 cpol_persist_kw["python_path"] = str(cpol_doc.get("python_path")).strip()

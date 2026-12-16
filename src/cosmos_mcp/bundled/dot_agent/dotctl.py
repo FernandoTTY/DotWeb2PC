@@ -1539,7 +1539,7 @@ def _detect_local_env_summary():
     return "\n".join(lines)
 
 
-def _compose_guide_with_local(base_text, local_text, heading="## 本机环境与个人配置"):
+def _compose_guide_with_local(base_text, local_text, heading="## 个人版工作守则（本机环境与个人配置）"):
     """Idempotently merge a local overlay block into base_text using LOCAL-OVERLAY markers."""
     stripped_base = _LOCAL_OVERLAY_BLOCK_RE.sub("\n\n", base_text or "").rstrip()
     cleaned_local = (local_text or "").strip()

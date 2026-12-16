@@ -66,7 +66,7 @@
 
 ### Astra 工作守则与检查项（`dotctl` 已自动写入，不要重复）
 
-`dotctl` 会把 Astra 工作守则（`ASTRA-GUIDE-CODEX.md` / `~/.local/share/dotbot/astra-guide.md`，以及已合并的 `ASTRA-GUIDE.local.md`）自动放到每份任务书开头作为第 0 节，简单模式则会让每个 Astra 去读本地副本 `<DOTBOT_WORK_DIR>/ASTRA-GUIDE.md`。守则让 Astra 按 Codex 子代理的标准干活：共享用户的项目、技能和记忆；项目与服务器归用户所有（远程控制、内网穿透、代理、部署到自有服务器均属正常开发，不得自行删减降级）；对外或难撤销操作（部署、重启服务、commit/push、删数据）只在任务书要求时做；守住范围、不回滚他人改动、从根因查 bug，并且**每次改动交付前必须验证**（analyze / test / build、亲眼看过的截图，汇报里写出精确命令和输出行）。
+`dotctl` 会把完整 Astra 工作守则——即**项目版工作守则**（`ASTRA-GUIDE-CODEX.md` / `ASTRA-GUIDE.md`）与**个人版工作守则**（`ASTRA-GUIDE.local.md`，若存在）自动合并后的内容——放到每份任务书开头作为第 0 节，简单模式则会让每个 Astra 去读已合并的本地副本 `<DOTBOT_WORK_DIR>/ASTRA-GUIDE.md`。守则让 Astra 按 Codex 子代理的标准干活：共享用户的项目、技能和记忆；项目与服务器归用户所有（远程控制、内网穿透、代理、部署到自有服务器均属正常开发，不得自行删减降级）；对外或难撤销操作（部署、重启服务、commit/push、删数据）只在任务书要求时做；守住范围、不回滚他人改动、从根因查 bug，并且**每次改动交付前必须验证**（analyze / test / build、亲眼看过的截图，汇报里写出精确命令和输出行）。
 
 `dotctl` 还会自动追加：可用技能清单（名称 + 用途，涵盖 `~/.codex/skills/`、项目 `.agents/skills/`、`.codex/skills/` 等）在第 0 节末尾；每份任务书头部还会自动附上项目的 `AGENTS.md`（兼顾 `CLAUDE.md`，含向下一级子目录）、Codex 记忆索引（`~/.codex/memories/` 与项目本地记忆，带绝对路径，供 Astra 按需读取）以及该 Astra 专属临时目录 `<DOTBOT_WORK_DIR>/scratch/<project>-<TID>-R<n>-A<i>/`。所以你**完全不需要**在任务书里重复解释技能或项目说明在哪；上游点名某个技能（如「用 agent-ssh-cli 上传」）时，在任务里直接写「用 agent-ssh-cli 技能」即可。
 

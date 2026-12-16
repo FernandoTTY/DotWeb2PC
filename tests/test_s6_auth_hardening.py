@@ -306,7 +306,8 @@ def test_s6_full_production_asgi_auth_hardening_and_studio_revocation(tmp_path: 
             )
             assert r_full_main.status_code == 200
             full_tools = [t["name"] for t in r_full_main.json()["result"]["tools"]]
-            assert len(full_tools) == 16
+            assert len(full_tools) == 17
+            assert "pc_browser_use" in full_tools
             assert "pc_write_file" in full_tools and "pc_run_python" in full_tools
             assert "pc_skill_hub" in full_tools and "pc_skill_manage" in full_tools
 

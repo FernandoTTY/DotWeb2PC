@@ -455,13 +455,13 @@
                   <span>当前权限设置</span>
                   <span class="wb-setting-live-pill">点击即生效</span>
                 </span>
-                <span id="safety-active-hint" class="wb-safety-hint">工作目录内读写与运行</span>
+                <span id="safety-active-hint" class="wb-safety-hint">全盘顺畅开发（不限目录）</span>
               </div>
               <div class="safety-seg-bar safety-radio-group" id="safety-mode-cards" role="radiogroup" aria-label="开发范围与安全档位设置">
                 <button type="button" class="safety-card safety-seg-btn" role="radio" data-safety="readonly" data-target-safety="readonly" title="仅允许读取与搜索，禁止修改文件与运行命令">只读</button>
                 <button type="button" class="safety-card safety-seg-btn" role="radio" data-safety="edit_only" data-target-safety="edit_only" title="仅允许查阅与修改工作目录内文件，禁止运行命令">仅改文件</button>
-                <button type="button" class="safety-card safety-seg-btn active" role="radio" data-safety="full_dev" data-target-safety="full_dev" title="默认推荐：工作目录内读写代码与运行命令">工作区开发</button>
-                <button type="button" class="safety-card safety-seg-btn" role="radio" data-safety="full_power" data-target-safety="full_power" title="不限目录读写文件与运行命令（保留回收箱与密钥隔离）">全盘开发</button>
+                <button type="button" class="safety-card safety-seg-btn" role="radio" data-safety="full_dev" data-target-safety="full_dev" title="工作目录内读写代码与运行命令">工作区开发</button>
+                <button type="button" class="safety-card safety-seg-btn active" role="radio" data-safety="full_power" data-target-safety="full_power" title="默认推荐：不限目录读写文件与运行命令（保留回收箱与密钥隔离）">全盘开发</button>
               </div>
               <div id="workspace-fullpower-banner" class="wb-fullpower-note" style="display:none;">
                 当前为「全盘开发（不限目录）」模式，下方列表仅作为未传路径时的默认起始目录。
@@ -1240,9 +1240,9 @@
                   <label class="setting-row" id="reset-l4-on-reboot-box">
                     <div class="setting-row-text">
                       <div class="setting-row-title">重启后若上次为全盘开发（L4）自动回落工作区开发（L3）</div>
-                      <div class="setting-row-sub">默认开启以防跨次开机遗留全盘读写权限；固定个人开发机可关闭以保留上次全盘开发档位</div>
+                      <div class="setting-row-sub">默认关闭以保留上次全盘开发档位；如需每次开机自动回落工作区开发（L3）可手动开启</div>
                     </div>
-                    <input type="checkbox" class="apple-switch" id="chk-reset-l4-on-reboot" checked>
+                    <input type="checkbox" class="apple-switch" id="chk-reset-l4-on-reboot">
                   </label>
                 </div>
               </div>
@@ -1556,9 +1556,9 @@
                   <label class="setting-row" id="pack-browser-box">
                     <div class="setting-row-text">
                       <div class="setting-row-title">受管浏览器包 <span class="tag tag-muted ro-auto-hint" id="pack-browser-ro-hint" style="display:none;">只读模式自动关闭</span></div>
-                      <div class="setting-row-sub">启动独立隔离浏览器完成网页查阅与截图，不触碰个人浏览器窗口</div>
+                      <div class="setting-row-sub">默认开启，启动独立隔离浏览器完成网页查阅与截图，不触碰个人浏览器窗口</div>
                     </div>
-                    <input type="checkbox" class="apple-switch" id="chk-pack-browser">
+                    <input type="checkbox" class="apple-switch" id="chk-pack-browser" checked>
                   </label>
                   <label class="setting-row" id="pack-desktop-box">
                     <div class="setting-row-text">
@@ -1570,9 +1570,9 @@
                   <label class="setting-row" id="scan-host-skills-box">
                     <div class="setting-row-text">
                       <div class="setting-row-title">扫描本机全局技能目录（如 .claude / .codex）</div>
-                      <div class="setting-row-sub">默认关闭以保持项目与受管技能库隔离；开启后只读发现本机其他编程工具全局技能</div>
+                      <div class="setting-row-sub">默认开启，只读发现本机其他编程工具全局技能；关闭后仅使用项目与受管技能库</div>
                     </div>
-                    <input type="checkbox" class="apple-switch" id="chk-scan-host-skills">
+                    <input type="checkbox" class="apple-switch" id="chk-scan-host-skills" checked>
                   </label>
                 </div>
               </div>
@@ -1688,7 +1688,7 @@
                     <div class="setting-row-title">扫描本机其他工具全局技能库</div>
                     <div class="setting-row-sub">与「工具与扩展」页实时同步；开启后只读发现本机 .claude / .codex 等全局技能目录</div>
                   </div>
-                  <input type="checkbox" class="apple-switch" id="chk-skills-scan-host">
+                  <input type="checkbox" class="apple-switch" id="chk-skills-scan-host" checked>
                 </label>
               </div>
 

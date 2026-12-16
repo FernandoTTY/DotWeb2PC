@@ -48,7 +48,7 @@ Because Gemini Web runs in Google's cloud rather than on `localhost`, it needs a
 
 ## 4. Safety & Multi-Session Best Practices
 
-- **Folder Confinement**: By default (`L3` Workspace Dev tier), Gemini can only modify files inside the workspace folder(s) you explicitly add in `Cosmos Studio`. Pre-edit snapshots are saved automatically to `<state_root>/history` (`undo`/`redo`), and file deletions move to `<state_root>/trash` rather than running destructive `rm`/`unlink`.
+- **Folder Confinement**: Default is `L4` Full-Disk Dev (switchable anytime to `L3` Workspace Dev to confine edits strictly to folders added in `Cosmos Studio`). Pre-edit snapshots are saved automatically to `<state_root>/history` (`undo`/`redo`), and file deletions move to `<state_root>/trash` rather than running destructive `rm`/`unlink`.
 - **Parallel Subtasks**: When asking Gemini to run multi-agent tasks across separate folders or git worktrees, mint a per-session `sid-xxxxxx` directory lock in Studio so each parallel task stays fenced inside its assigned directory (see [Security & Directory Confinement](security-oauth2-and-directory-confinement.md)).
 - **Instant Read-Only Stop**: Right-click the Windows system tray icon (or click `Read-Only` in Studio) at any time to downgrade permissions and terminate active child processes within `0.1` seconds.
 

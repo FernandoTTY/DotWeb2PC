@@ -1899,7 +1899,8 @@ def test_stage5a_explicit_session_id_isolation_dirty_fallback_and_l3_get_status_
         )
         assert list_resp.status_code == 200
         tools_map = {t["name"]: t for t in list_resp.json()["result"]["tools"]}
-        assert len(tools_map) == 16
+        assert len(tools_map) == 17
+        assert "pc_browser_use" in tools_map
         for t_name, t_doc in tools_map.items():
             schema = t_doc["inputSchema"]
             assert "session_id" in schema["properties"], f"`session_id` missing on {t_name}"

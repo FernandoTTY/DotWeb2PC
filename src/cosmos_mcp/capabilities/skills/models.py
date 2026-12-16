@@ -472,7 +472,7 @@ class SkillsConfig:
             return self._explicit_auto_discover_host_roots
         pol = self._refresh_policy()
         if pol is not None:
-            return bool(getattr(pol, "scan_host_global_skills", False))
+            return bool(getattr(pol, "scan_host_global_skills", True))
         return not self.restrict_to_workspaces
 
     @auto_discover_host_roots.setter

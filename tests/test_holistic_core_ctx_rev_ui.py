@@ -731,21 +731,21 @@ def test_studio_tools_i18n_ux_toast_tree_primary_l4_reboot_dual_stop_and_readmes
     with TestClient(app, base_url=f"http://127.0.0.1:{port}", client=("127.0.0.1", 54111)) as client:
         st0 = client.get("/api/studio/state", headers=origin_hdr).json()
         assert autostart_calls and Path(autostart_calls[-1]["state_root"]).resolve() == st_dir.resolve()
-        assert st0["reset_l4_on_reboot"] is True
-        assert st0["connection"]["reset_l4_on_reboot"] is True
+        assert st0["reset_l4_on_reboot"] is False
+        assert st0["connection"]["reset_l4_on_reboot"] is False
         csrf = st0["csrf_token"]
         post_hdr = {**origin_hdr, "X-Studio-Csrf": csrf}
 
-        # Toggle `reset_l4_on_reboot` -> False via `set_runtime_prefs`
+        # Toggle `reset_l4_on_reboot` -> True via `set_runtime_prefs`
         r_prefs = client.post(
             "/api/studio/connection",
             headers=post_hdr,
-            json={"action": "set_runtime_prefs", "keep_awake": True, "autostart": False, "reset_l4_on_reboot": False},
+            json={"action": "set_runtime_prefs", "keep_awake": True, "autostart": False, "reset_l4_on_reboot": True},
         )
         assert r_prefs.status_code == 200
         d_prefs = r_prefs.json()
-        assert d_prefs["reset_l4_on_reboot"] is False
-        assert d_prefs["connection"]["reset_l4_on_reboot"] is False
+        assert d_prefs["reset_l4_on_reboot"] is True
+        assert d_prefs["connection"]["reset_l4_on_reboot"] is True
 
         # Dual stop: 1) `disable_autostart=False` ("仅本次停止") -> does NOT call `disable_autostart` on stop
         disable_calls.clear()

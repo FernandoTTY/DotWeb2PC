@@ -1491,13 +1491,17 @@ def detect_running_instance(state_root: Path, prefix: str = "pc") -> Dict[str, A
         "skill_url": f"{pub_url}/skill" if pub_url else "",
         "studio_url": f"http://127.0.0.1:{port}/",
         "local_admin_url": f"http://127.0.0.1:{port}/",
-        "permission_tier": str((hz or {}).get("permission_tier") or cfg_doc.get("permission_tier") or "tier3_workspace_dev"),
+        "permission_tier": str((hz or {}).get("permission_tier") or cfg_doc.get("permission_tier") or "tier4_full_power"),
         "toolset_profile": str((hz or {}).get("toolset_profile") or cfg_doc.get("toolset_profile") or "standard"),
         "workspace_roots": list(cfg_doc.get("workspace_roots") or ([cfg_doc["workspace"]] if cfg_doc.get("workspace") else [])),
         "readonly_workspace_roots": list(cfg_doc.get("readonly_workspace_roots") or []),
-        "scan_host_global_skills": bool(cfg_doc.get("scan_host_global_skills", False)),
+        "scan_host_global_skills": bool(cfg_doc.get("scan_host_global_skills", True)),
         "tray_enabled": bool(cfg_doc.get("tray_enabled", True)),
-        "enabled_packs": list(cfg_doc.get("enabled_packs") or []),
+        "enabled_packs": (
+            list(cfg_doc.get("enabled_packs") or [])
+            if ("enabled_packs" in cfg_doc and cfg_doc.get("enabled_packs") is not None)
+            else ["browser"]
+        ),
         "keep_awake": bool(cfg_doc.get("keep_awake", True)),
         "tunnel_ready": bool(d_doc.get("tunnel_ready", eff_mode == "local")),
         "tunnel_token_configured": bool(load_tunnel_token(st_root, prefix=eff_p)),
@@ -2584,8 +2588,8 @@ class StandaloneSupervisorLoop:
             "tunnel_ready": self._tunnel_ready,
             "any_gateway_ready": any_gw_ready,
             "gateways": gateways_payload,
-            "permission_tier": str(doc.get("permission_tier") or "tier3_workspace_dev"),
-            "previous_non_readonly_tier": str(doc.get("previous_non_readonly_tier") or "tier3_workspace_dev"),
+            "permission_tier": str(doc.get("permission_tier") or "tier4_full_power"),
+            "previous_non_readonly_tier": str(doc.get("previous_non_readonly_tier") or "tier4_full_power"),
             "server_alive": srv_alive,
             "status": state_label,
             "connecting_status_zh": "正在建立加密连接…" if ((self.mode != "local" or enabled_ids) and not eff_pub) else "",

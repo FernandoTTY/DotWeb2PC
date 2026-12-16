@@ -199,7 +199,7 @@ def test_config_dotenv_filter_from_disk_rollback_and_readonly_actions(
     assert loaded_env["COSMOS_CLOUDFLARED_MIRROR"] == "https://mirror.example/cf"
 
     pol_dotenv = LiveRuntimePolicy(workspace=str(ws_root), state_root=st_root, product_root=st_root)
-    assert pol_dotenv.tier_key == "tier3_workspace_dev"
+    assert pol_dotenv.tier_key == "tier4_full_power"
     assert pol_dotenv.get_env_locks() == {}
 
     # Real OS env still locks as expected
@@ -348,7 +348,7 @@ def test_studio_disabled_tools_restore_custom_prefix_kill_skills_and_cpol_png(tm
     ws_dst_default = tmp_path / "ws_dst_initial"
     app_dst, pol_dst, _ = _build_studio_test_app(st_dst, ws_dst_default)
     assert pol_dst.tool_prefix == "pc"
-    assert pol_dst.tier_key == "tier3_workspace_dev"
+    assert pol_dst.tier_key == "tier4_full_power"
 
     # Also verify importing a CLI-crafted `cPol` PNG works identically
     cli_png = _inject_policy_chunk_into_png(
@@ -383,7 +383,7 @@ def test_studio_disabled_tools_restore_custom_prefix_kill_skills_and_cpol_png(tm
         assert [p.resolve() for p in pol_dst.workspace_roots] == [ws_src.resolve(), ws_ro.resolve()]
         assert [p.resolve() for p in pol_dst.readonly_workspace_roots] == [ws_ro.resolve()]
 
-    # 5) `_scan_local_skills` fallback respects `scan_host_global_skills` instead of hardcoding True
+    # 5) `_scan_local_skills` fallback respects `scan_host_global_skills` (defaults True when omitted)
     fake_partial_off = SimpleNamespace(workspace_roots=[ws_src], scan_host_global_skills=False)
     fake_partial_on = SimpleNamespace(workspace_roots=[ws_src], scan_host_global_skills=True)
     captured_flags: List[bool] = []
@@ -402,7 +402,7 @@ def test_studio_disabled_tools_restore_custom_prefix_kill_skills_and_cpol_png(tm
         _scan_local_skills([ws_src])
     finally:
         skills_pkg.SkillsConfig = orig_skills_cfg  # type: ignore[misc]
-    assert captured_flags == [False, True, False]
+    assert captured_flags == [False, True, True]
 
 
 def test_frontend_dead_endpoints_removed_and_docs_state_root_paths_aligned() -> None:

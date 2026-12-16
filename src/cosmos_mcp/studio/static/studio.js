@@ -2203,7 +2203,7 @@
           ? Boolean(conn.reset_l4_on_reboot)
           : doc.reset_l4_on_reboot !== undefined
           ? Boolean(doc.reset_l4_on_reboot)
-          : true;
+          : false;
       $("chk-reset-l4-on-reboot").checked = resetL4Val;
     }
 

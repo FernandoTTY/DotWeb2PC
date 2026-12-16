@@ -216,7 +216,8 @@ def test_tutorials_catalog_pure_stdlib_and_16_core_tools_contract(tmp_path: Path
 
     assert len(DEFAULT_CORE_TOOLS) == 16
     tool_dicts = dispatcher.list_tool_dicts()
-    assert len(tool_dicts) == 16
+    assert len(tool_dicts) == 17
+    assert any(t["name"] == "pc_browser_use" for t in tool_dicts)
 
     by_name = {t["name"]: t for t in tool_dicts}
     assert "pc_get_status" in by_name

@@ -63,8 +63,8 @@ In the left column "Open Workspace Directories" card on the local console home p
 1. **4 Security Tiers**:
    - **`Read-Only` (`L1`)**: Allows reading files, searching code, and inspecting built-in skills only; blocks all file writes and command execution. Switch to Read-Only anytime from the home page's `Current Permissions` 4-tier bar or the system tray right-click menu.
    - **`Edit-Only` (`L2`)**: Allows reading and editing code plus `.docx`/`.xlsx` files inside writable workspaces; blocks terminal commands, Python scripts, and peripheral packs.
-   - **`Workspace Dev` (`L3`, Recommended Default)**: Allows reading/writing files, moving files to recoverable trash, and running windowless commands/Python inside open writable workspaces; read-only reference directories remain strictly read-only.
-   - **`Full-Disk Dev` (`L4`)**: Allows reading, writing, and running commands across any path on the machine while keeping sensitive credential directories isolated and preserving pre-edit snapshots and recoverable trash.
+   - **`Workspace Dev` (`L3`)**: Allows reading/writing files, moving files to recoverable trash, and running windowless commands/Python inside open writable workspaces; read-only reference directories remain strictly read-only.
+   - **`Full-Disk Dev` (`L4`, Recommended Default)**: Allows reading, writing, and running commands across any path on the machine while keeping sensitive credential directories isolated and preserving pre-edit snapshots and recoverable trash.
 2. **Adding Directories & Parent Read-Only / Child Writable Layering**:
    - Click `Pick Folder` (or paste a path and click `Add`) to add a workspace directory.
    - To let the AI reference an entire monorepo while restricting edits to a single subfolder, check `Add as Read-Only Reference Directory` and add the outer parent folder first, then uncheck it and add the inner subproject folder. Permissions resolve automatically by longest path prefix.

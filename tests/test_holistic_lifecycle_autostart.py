@@ -285,7 +285,7 @@ def test_req4_autostart_boot_l4_fallback_and_persistent_vs_ordinary_stop_semanti
         lambda **kw: (spawn_calls.append(dict(kw)), {"ok": True, "spawned_pid": 43210, "mode": kw.get("mode", "local")})[1],
     )
 
-    # 1) Configure L4 (`tier4_full_power`) with default `reset_l4_on_reboot=True`
+    # 1) Configure L4 (`tier4_full_power`) with default `reset_l4_on_reboot=False`
     cli.ensure_standalone_state(
         st_root,
         port=18821,
@@ -294,33 +294,34 @@ def test_req4_autostart_boot_l4_fallback_and_persistent_vs_ordinary_stop_semanti
         tunnel_mode="local",
     )
     assert cfg_mod.load_config(st_root)["permission_tier"] == "tier4_full_power"
-    assert cfg_mod.load_config(st_root)["reset_l4_on_reboot"] is True
+    assert cfg_mod.load_config(st_root)["reset_l4_on_reboot"] is False
 
-    # Simulate OS login `--autostart-boot` -> L4 automatically downgrades to L3 (`tier3_workspace_dev`)!
+    # Simulate OS login `--autostart-boot` -> L4 preserved by default!
     capsys.readouterr()
     rc_boot = cli.main(["start", "--autostart-boot", "--no-browser", "--state-dir", str(st_root), "--mode", "local", "--json"])
     assert rc_boot == 0
     boot_out = json.loads(capsys.readouterr().out)
-    assert boot_out["permission_tier"] == "tier3_workspace_dev"
-    assert boot_out["l4_reboot_fallback"]["downgraded"] is True
-    assert cfg_mod.load_config(st_root)["permission_tier"] == "tier3_workspace_dev"
-    assert (st_root / "logs" / "autostart_security.log").is_file()
+    assert boot_out["permission_tier"] == "tier4_full_power"
+    assert boot_out["l4_reboot_fallback"]["downgraded"] is False
+    assert cfg_mod.load_config(st_root)["permission_tier"] == "tier4_full_power"
 
-    # 2) Opt out via `permissions --tier L4 --no-reset-l4-on-reboot` -> L4 preserved across `--autostart-boot`
+    # 2) Opt in via `permissions --tier L4 --reset-l4-on-reboot` -> L4 downgrades to L3 on `--autostart-boot`
     capsys.readouterr()
     rc_perm = cli.main(
-        ["permissions", "--state-dir", str(st_root), "--tier", "L4", "--no-reset-l4-on-reboot", "--json"]
+        ["permissions", "--state-dir", str(st_root), "--tier", "L4", "--reset-l4-on-reboot", "--json"]
     )
     assert rc_perm == 0
     assert cfg_mod.load_config(st_root)["permission_tier"] == "tier4_full_power"
-    assert cfg_mod.load_config(st_root)["reset_l4_on_reboot"] is False
+    assert cfg_mod.load_config(st_root)["reset_l4_on_reboot"] is True
 
     capsys.readouterr()
     rc_boot2 = cli.main(["start", "--autostart-boot", "--no-browser", "--state-dir", str(st_root), "--mode", "local", "--json"])
     assert rc_boot2 == 0
     boot_out2 = json.loads(capsys.readouterr().out)
-    assert boot_out2["permission_tier"] == "tier4_full_power"
-    assert boot_out2["l4_reboot_fallback"]["downgraded"] is False
+    assert boot_out2["permission_tier"] == "tier3_workspace_dev"
+    assert boot_out2["l4_reboot_fallback"]["downgraded"] is True
+    assert cfg_mod.load_config(st_root)["permission_tier"] == "tier3_workspace_dev"
+    assert (st_root / "logs" / "autostart_security.log").is_file()
 
     # 3) Dual stop semantics:
     # 3a) Ordinary `cli stop` writes `STOP:` -> `--autostart-boot` still starts on next boot!

@@ -330,7 +330,7 @@ class _SkillPolicyProxy:
 
     @property
     def scan_host_global_skills(self) -> bool:
-        return bool(self._snap().get("scan_host_global_skills", False))
+        return bool(self._snap().get("scan_host_global_skills", True))
 
 
 def _ensure_target_in_schema(raw_schema: Dict[str, Any]) -> Dict[str, Any]:
@@ -569,7 +569,7 @@ def build_core_tools(
                 if py_p:
                     base_pol["python_path"] = str(py_p)
                 if hasattr(policy, "scan_host_global_skills"):
-                    base_pol["scan_host_global_skills"] = bool(getattr(policy, "scan_host_global_skills", False))
+                    base_pol["scan_host_global_skills"] = bool(getattr(policy, "scan_host_global_skills", True))
                 base_pol["mindboard_policy"] = resolve_effective_mindboard_policy(policy)
                 if env_rm_pol is None:
                     if hasattr(policy, "project_rules_mode"):
