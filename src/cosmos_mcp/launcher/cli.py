@@ -124,7 +124,7 @@ from cosmos_mcp.launcher.tunnels import (
 )
 from cosmos_mcp.protocol.oauth import get_canonical_dynamic_pair_code
 
-CLI_VERSION = "1.0.1"
+CLI_VERSION = "1.0.2"
 PREFIX_RE = UNAMBIGUOUS_PW_PREFIX_RE
 TIER_MAP = CANONICAL_TIER_MAP
 _ = (TIER_NUMERIC_LEVEL, TIER_ORDER)

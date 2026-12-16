@@ -21,7 +21,7 @@ from cosmos_mcp import __version__ as _COSMOS_PACKAGE_VERSION
 if TYPE_CHECKING:
     from cosmos_mcp.core.config import LiveRuntimePolicy
 
-PACKAGE_VERSION = str(_COSMOS_PACKAGE_VERSION or "1.0.1")
+PACKAGE_VERSION = str(_COSMOS_PACKAGE_VERSION or "1.0.2")
 
 # Tuple of (status_code, response_headers_lower, body_bytes)
 HttpTransportFn = Callable[
