@@ -190,6 +190,131 @@ def _cookies_dict_to_header(mapping: dict[str, Any]) -> str:
     return "; ".join(pairs)
 
 
+def _parse_cookie_header_map(cookie_header: str) -> dict[str, str]:
+    pairs: dict[str, str] = {}
+    norm = _normalize_cookie_string(cookie_header)
+    if not norm:
+        return pairs
+    for part in norm.split(";"):
+        if "=" not in part:
+            continue
+        name, val = part.split("=", 1)
+        k = name.strip()
+        v = val.strip()
+        if k and v != "":
+            pairs[k] = v
+    return pairs
+
+
+def _is_session_token_cookie_name(name: str) -> bool:
+    low = str(name or "").strip().lower()
+    return (
+        low == "__secure-next-auth.session-token"
+        or low.startswith("__secure-next-auth.session-token.")
+    )
+
+
+def merge_cookie_headers(
+    existing_cookie_header: str,
+    incoming_cookie_header: str,
+    *,
+    replace_session_family: bool = False,
+) -> str:
+    """Merge incoming Cookie header pairs onto existing ones (incoming wins)."""
+    merged = _parse_cookie_header_map(existing_cookie_header)
+    incoming = _parse_cookie_header_map(incoming_cookie_header)
+    if not incoming:
+        return _cookies_dict_to_header(merged)
+    if replace_session_family and any(_is_session_token_cookie_name(k) for k in incoming):
+        for old_k in [k for k in merged if _is_session_token_cookie_name(k)]:
+            merged.pop(old_k, None)
+    merged.update(incoming)
+    return _cookies_dict_to_header(merged)
+
+
+def _extract_set_cookie_headers(resp_headers: Any) -> list[str]:
+    if resp_headers is None:
+        return []
+    get_all = getattr(resp_headers, "get_all", None)
+    if callable(get_all):
+        vals = get_all("Set-Cookie") or []
+        return [str(v).strip() for v in vals if str(v or "").strip()]
+    single = getattr(resp_headers, "get", None)
+    if callable(single):
+        val = single("Set-Cookie")
+        if val:
+            return [str(val).strip()]
+    return []
+
+
+def _merge_set_cookie_headers(
+    existing_cookie_header: str,
+    set_cookie_headers: list[str] | tuple[str, ...],
+) -> str:
+    """Apply HTTP Set-Cookie headers onto an existing Cookie header string."""
+    merged = _parse_cookie_header_map(existing_cookie_header)
+    if not set_cookie_headers:
+        return _cookies_dict_to_header(merged)
+    now_utc = datetime.now(timezone.utc)
+    for raw_hdr in set_cookie_headers:
+        text = str(raw_hdr or "").strip()
+        if not text:
+            continue
+        parts = [p.strip() for p in text.split(";") if p.strip()]
+        if not parts or "=" not in parts[0]:
+            continue
+        name, val = parts[0].split("=", 1)
+        k = name.strip()
+        v = val.strip()
+        if not k:
+            continue
+        expired = v == ""
+        for attr in parts[1:]:
+            if "=" not in attr:
+                continue
+            ak, av = attr.split("=", 1)
+            ak_low = ak.strip().lower()
+            av_clean = av.strip()
+            if ak_low == "max-age":
+                try:
+                    if int(av_clean) <= 0:
+                        expired = True
+                except ValueError:
+                    pass
+            elif ak_low == "expires":
+                try:
+                    dt = parsedate_to_datetime(av_clean)
+                    if dt.tzinfo is None:
+                        dt = dt.replace(tzinfo=timezone.utc)
+                    if dt.astimezone(timezone.utc) <= now_utc:
+                        expired = True
+                except Exception:
+                    pass
+        if expired:
+            merged.pop(k, None)
+        else:
+            merged[k] = v
+    return _cookies_dict_to_header(merged)
+
+
+def _is_likely_openai_jwt_payload(payload: dict[str, Any] | None) -> bool:
+    """Check whether a decoded JWT payload looks like a ChatGPT/OpenAI user access token."""
+    if not isinstance(payload, dict):
+        return False
+    if payload.get("exp") is None:
+        return False
+    if isinstance(payload.get("https://api.openai.com/auth"), dict):
+        return True
+    if isinstance(payload.get("https://api.openai.com/profile"), dict):
+        return True
+    if payload.get("chatgpt_account_id") or payload.get("email"):
+        return True
+    sub = str(payload.get("sub") or "").strip()
+    if sub:
+        return True
+    return False
+
+
 def _extract_cookie_value(cookie_header: str, target_name: str) -> str:
     if not cookie_header:
         return ""
@@ -283,20 +408,31 @@ def parse_session_credential_input(raw_text: str | dict[str, Any] | list[Any]) -
 
         # 2c. Embedded JWT / accessToken inside noisy or truncated session text.
         if parsed is None:
-            jwt_candidates: list[str] = []
+            explicit_candidates: list[str] = []
             for m in re.finditer(
                 r'"access_?token"\s*:\s*"([^"]+)"', trimmed, flags=re.IGNORECASE
             ):
-                jwt_candidates.append(m.group(1).strip())
-            for m in _JWT_RE.finditer(trimmed):
-                tok = m.group(0).strip()
-                if tok not in jwt_candidates:
-                    jwt_candidates.append(tok)
-            for cand in jwt_candidates:
+                explicit_candidates.append(m.group(1).strip())
+            for cand in explicit_candidates:
                 payload = decode_jwt_payload(cand)
                 if payload is not None:
                     return {
                         "access_token": cand,
+                        "cookies": "",
+                        "chatgpt_account_id": str(payload.get("chatgpt_account_id") or "").strip(),
+                        "room_id": "",
+                        "email": str(payload.get("email") or "").strip(),
+                        "expires_at": _iso_from_unix(payload.get("exp")),
+                    }
+            for m in _JWT_RE.finditer(trimmed):
+                tok = m.group(0).strip()
+                if tok in explicit_candidates:
+                    continue
+                payload = decode_jwt_payload(tok)
+                if _is_likely_openai_jwt_payload(payload):
+                    assert payload is not None
+                    return {
+                        "access_token": tok,
                         "cookies": "",
                         "chatgpt_account_id": str(payload.get("chatgpt_account_id") or "").strip(),
                         "room_id": "",
@@ -464,20 +600,22 @@ def _make_ssl_context() -> ssl.SSLContext:
     return ctx
 
 
-def _http_json_request(
+def _http_json_request_with_headers(
     url: str,
     *,
     method: str = "GET",
     headers: dict[str, str],
     body: dict[str, Any] | None = None,
     timeout: float = 15.0,
-) -> tuple[int, Any]:
+) -> tuple[int, Any, list[str]]:
     data_bytes = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
     req = Request(url, data=data_bytes, headers=headers, method=method)
     ctx = _make_ssl_context()
+    set_cookies: list[str] = []
     try:
         with urlopen(req, timeout=timeout, context=ctx) as resp:
             status = int(getattr(resp, "status", 200) or 200)
+            set_cookies = _extract_set_cookie_headers(getattr(resp, "headers", None))
             raw_bytes = resp.read()
     except HTTPError as exc:
         status = int(getattr(exc, "code", 0) or 0)
@@ -510,18 +648,46 @@ def _http_json_request(
         ) from None
 
     if status == 204 or not raw_bytes:
-        return status, None
+        return status, None, set_cookies
     text = raw_bytes.decode("utf-8", errors="replace").strip()
     if not text:
-        return status, None
+        return status, None, set_cookies
     try:
-        return status, json.loads(text)
+        return status, json.loads(text), set_cookies
     except ValueError:
-        return status, text
+        return status, text, set_cookies
 
 
-def refresh_session_token(cookies: str, timeout: float = 15.0) -> dict[str, Any]:
-    """Refresh ChatGPT access_token by GETting /api/auth/session with Cookies."""
+def _http_json_request(
+    url: str,
+    *,
+    method: str = "GET",
+    headers: dict[str, str],
+    body: dict[str, Any] | None = None,
+    timeout: float = 15.0,
+) -> tuple[int, Any]:
+    status, data, _ = _http_json_request_with_headers(
+        url,
+        method=method,
+        headers=headers,
+        body=body,
+        timeout=timeout,
+    )
+    return status, data
+
+
+def refresh_session_token(
+    cookies: str,
+    timeout: float = 15.0,
+    *,
+    force_refresh: bool = False,
+    failed_token_iat: int | float | None = None,
+) -> dict[str, Any]:
+    """Refresh ChatGPT access_token by GETting /api/auth/session with Cookies.
+
+    Captures Set-Cookie response headers and returns merged rotated cookies so
+    sliding NextAuth session tokens stay persisted across refreshes.
+    """
     cookie_header = _normalize_cookie_string(cookies)
     if not cookie_header:
         raise DotApiError(
@@ -533,14 +699,38 @@ def refresh_session_token(cookies: str, timeout: float = 15.0) -> dict[str, Any]
         "Cookie": cookie_header,
         "User-Agent": DEFAULT_USER_AGENT,
         "Accept": "application/json",
+        "Cache-Control": "no-cache",
         "oai-language": "en-US",
     }
-    status, data = _http_json_request(
-        SESSION_URL,
+    target_url = f"{SESSION_URL}?refresh=true&reason=token_expired" if force_refresh else SESSION_URL
+    if force_refresh and isinstance(failed_token_iat, (int, float)) and not isinstance(failed_token_iat, bool):
+        headers["X-OpenAI-Failed-Access-Token-Iat"] = str(int(failed_token_iat))
+
+    status, data, set_cookies = _http_json_request_with_headers(
+        target_url,
         method="GET",
         headers=headers,
         timeout=timeout,
     )
+    updated_cookies = _merge_set_cookie_headers(cookie_header, set_cookies)
+
+    # If forced-refresh query returned 200 without accessToken, fall back once to plain SESSION_URL.
+    if force_refresh and (not isinstance(data, dict) or not str(data.get("accessToken") or "").strip()):
+        fb_headers = {
+            "Cookie": updated_cookies,
+            "User-Agent": DEFAULT_USER_AGENT,
+            "Accept": "application/json",
+            "Cache-Control": "no-cache",
+            "oai-language": "en-US",
+        }
+        status, data, fb_set_cookies = _http_json_request_with_headers(
+            SESSION_URL,
+            method="GET",
+            headers=fb_headers,
+            timeout=timeout,
+        )
+        updated_cookies = _merge_set_cookie_headers(updated_cookies, fb_set_cookies)
+
     if not isinstance(data, dict):
         raise DotApiError(
             "Session response was not valid JSON; cookies may be expired.",
@@ -556,6 +746,15 @@ def refresh_session_token(cookies: str, timeout: float = 15.0) -> dict[str, Any]
         )
 
     jwt_payload = decode_jwt_payload(access_token) or {}
+    raw_exp = jwt_payload.get("exp")
+    if isinstance(raw_exp, (int, float)) and not isinstance(raw_exp, bool):
+        if datetime.fromtimestamp(float(raw_exp), tz=timezone.utc) <= datetime.now(timezone.utc):
+            raise DotApiError(
+                "Session refresh returned an already-expired accessToken.",
+                code="AUTH_EXPIRED",
+                status=401,
+            )
+
     account_obj = data.get("account")
     acct_from_session = (
         str(account_obj.get("id") or "").strip()
@@ -565,7 +764,7 @@ def refresh_session_token(cookies: str, timeout: float = 15.0) -> dict[str, Any]
     chatgpt_account_id = (
         acct_from_session
         or str(jwt_payload.get("chatgpt_account_id") or "").strip()
-        or _extract_cookie_value(cookie_header, "_account")
+        or _extract_cookie_value(updated_cookies, "_account")
     )
     user_obj = data.get("user")
     user_email = (
@@ -578,6 +777,8 @@ def refresh_session_token(cookies: str, timeout: float = 15.0) -> dict[str, Any]
 
     return {
         "access_token": access_token,
+        "cookies": updated_cookies,
+        "cookies_rotated": updated_cookies != cookie_header,
         "chatgpt_account_id": chatgpt_account_id,
         "email": email,
         "expires_at": expires_at,

@@ -9759,6 +9759,7 @@ def mount_standalone_status_ui(
                 if operation == "refresh_auth":
                     account_id = str(request.path_params.get("account_id") or "").strip()
                     access_token = str(payload.get("access_token") or "").strip()
+                    cookies = str(payload.get("cookies") or "").strip()
                     expires_at = str(payload.get("expires_at") or "").strip()
                     chatgpt_account_id = str(payload.get("chatgpt_account_id") or "").strip()
                     room_id = str(payload.get("room_id") or "").strip()
@@ -9767,6 +9768,7 @@ def mount_standalone_status_ui(
                         raise ValueError("allow_browser_fallback 必须是布尔值。")
                     refresh_kwargs: Dict[str, Any] = {
                         "access_token": access_token,
+                        "cookies": cookies,
                         "expires_at": expires_at,
                         "chatgpt_account_id": chatgpt_account_id,
                         "room_id": room_id,

@@ -45,6 +45,7 @@ from cosmos_mcp.core.dot_api_client import (
     DotApiError,
     decode_jwt_payload,
     list_dots,
+    merge_cookie_headers,
     parse_session_credential_input,
     pick_default_dot,
     redact_sensitive,
@@ -74,6 +75,7 @@ _DEFAULT_TOKEN_REFRESH_LEAD_MINUTES = 720
 _MIN_TOKEN_REFRESH_LEAD_MINUTES = 5
 _MAX_TOKEN_REFRESH_LEAD_MINUTES = 10080
 _TOKEN_REFRESH_BACKOFF_MINUTES = 30
+_DEFAULT_SESSION_KEEPALIVE_HOURS = 36.0
 
 _BROWSER_TOKEN_REFRESH_LOCK = threading.Lock()
 _BROWSER_TOKEN_REFRESH_LOCK_FILENAME = "dot_browser_token_refresh.lock"
@@ -4714,11 +4716,22 @@ def verify_account_api(
     do_refresh = refresh_fn if callable(refresh_fn) else refresh_session_token
 
     def _do_cookie_refresh() -> None:
-        nonlocal access_token, chatgpt_account_id, email, expires_at, snap_cred_version
-        refreshed = do_refresh(cookies)
+        nonlocal access_token, cookies, chatgpt_account_id, email, expires_at, snap_cred_version
+        old_iat = None
+        if access_token:
+            old_jwt = decode_jwt_payload(access_token) or {}
+            if isinstance(old_jwt.get("iat"), (int, float)) and not isinstance(old_jwt.get("iat"), bool):
+                old_iat = old_jwt.get("iat")
+        try:
+            refreshed = do_refresh(cookies, force_refresh=True, failed_token_iat=old_iat)
+        except TypeError:
+            refreshed = do_refresh(cookies)
         if not isinstance(refreshed, dict) or not str(refreshed.get("access_token") or "").strip():
             raise DotApiError("Session refresh did not return a valid access_token.", code="AUTH_EXPIRED", status=401)
         access_token = str(refreshed["access_token"]).strip()
+        rotated_cookies = str(refreshed.get("cookies") or "").strip()
+        if rotated_cookies:
+            cookies = rotated_cookies
         chatgpt_account_id = str(refreshed.get("chatgpt_account_id") or "").strip() or chatgpt_account_id
         email = str(refreshed.get("email") or "").strip() or email
         parsed_exp = _parse_iso_utc(refreshed.get("expires_at"))
@@ -4872,6 +4885,7 @@ def refresh_account_api_token(
     account_id: str,
     *,
     access_token: str = "",
+    cookies: str = "",
     expires_at: str = "",
     chatgpt_account_id: str = "",
     room_id: str = "",
@@ -4899,7 +4913,13 @@ def refresh_account_api_token(
         snap_slot_uid = str(existing.get("slot_uid") or "").strip()
         snap_cred_version = int(existing.get("cred_version") or 0)
         cred = _unseal_account_credentials(state_dir, target_id, state=state)
-    cookies = str(cred.get("cookies") or "").strip()
+    stored_cookies = str(cred.get("cookies") or "").strip()
+    incoming_cookies = str(cookies or "").strip()
+    cookies = (
+        merge_cookie_headers(stored_cookies, incoming_cookies, replace_session_family=True)
+        if incoming_cookies
+        else stored_cookies
+    )
     new_token = str(access_token or "").strip()
     new_acct = str(chatgpt_account_id or "").strip()
     new_email = str(cred.get("email") or acc_snapshot.get("account_email") or "").strip()
@@ -4924,8 +4944,17 @@ def refresh_account_api_token(
         refreshed: Any = None
         if cookies:
             do_refresh = refresh_fn if callable(refresh_fn) else refresh_session_token
+            old_iat = None
+            old_tok = str(cred.get("access_token") or "").strip()
+            if old_tok:
+                old_jwt = decode_jwt_payload(old_tok) or {}
+                if isinstance(old_jwt.get("iat"), (int, float)) and not isinstance(old_jwt.get("iat"), bool):
+                    old_iat = old_jwt.get("iat")
             try:
-                refreshed = do_refresh(cookies)
+                try:
+                    refreshed = do_refresh(cookies, force_refresh=True, failed_token_iat=old_iat)
+                except TypeError:
+                    refreshed = do_refresh(cookies)
                 if not isinstance(refreshed, dict) or not str(refreshed.get("access_token") or "").strip():
                     cookie_err = DotApiError(
                         "刷新会话未返回有效的 access_token。", code="AUTH_EXPIRED", status=401
@@ -5010,6 +5039,9 @@ def refresh_account_api_token(
             )
 
         new_token = str(refreshed["access_token"]).strip()
+        rotated_cookies = str(refreshed.get("cookies") or "").strip()
+        if rotated_cookies:
+            cookies = rotated_cookies
         new_acct = (
             new_acct
             or str(refreshed.get("chatgpt_account_id") or "").strip()
@@ -5144,17 +5176,28 @@ def _browser_cleanup_uncertain_remaining(
     return rem
 
 
+def _profile_lock_released(profile_dir: str | Path | None) -> bool:
+    if not profile_dir:
+        return True
+    p = Path(profile_dir).expanduser()
+    for lock_name in (".parentlock", "parent.lock", "lock"):
+        if (p / lock_name).exists():
+            return False
+    return True
+
+
 def _terminate_temp_browser_proc(
     proc: Any,
     *,
-    graceful_timeout: float = 5.0,
+    graceful_timeout: float = 10.0,
     pgid: int | None = None,
+    profile_dir: str | Path | None = None,
 ) -> bool:
-    """Terminate a temporary browser process tree cleanly (SIGTERM -> wait -> SIGKILL).
+    """Terminate a temporary browser process tree cleanly so SQLite WAL flushes.
 
-    Returns True only when termination of the process/process-group is confirmed.
-    Returns False when cleanup cannot be verified (surviving group, permission error,
-    or failed tree kill on Windows).
+    Prefers waiting on an already-initiated graceful exit (e.g. BiDi browser.close),
+    then signaling the main browser process only (SIGTERM / taskkill without /F) and
+    waiting for profile lock release before escalating to process-group SIGKILL / /F.
     """
     if proc is None:
         return True
@@ -5176,8 +5219,32 @@ def _terminate_temp_browser_proc(
             return False
 
     if os.name == "nt":
+        deadline = time.monotonic() + eff_graceful
+        was_running = _is_proc_running()
         tree_killed = False
-        if valid_pid is not None:
+        if was_running:
+            # Wait briefly if BiDi browser.close already initiated shutdown.
+            if callable(wait_fn):
+                with contextlib.suppress(Exception):
+                    wait_fn(timeout=min(2.0, eff_graceful))
+            if _is_proc_running() and valid_pid is not None:
+                # Graceful WM_CLOSE first so Firefox flushes cookies.sqlite-wal.
+                with contextlib.suppress(Exception):
+                    tk_grace = subprocess.run(
+                        ["taskkill", "/T", "/PID", str(valid_pid)],
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        timeout=max(2.0, min(4.0, eff_graceful)),
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
+                        check=False,
+                    )
+                    if getattr(tk_grace, "returncode", 1) == 0 and callable(wait_fn) and _is_proc_running():
+                        with contextlib.suppress(Exception):
+                            wait_fn(timeout=max(0.1, deadline - time.monotonic()))
+                    if not _is_proc_running() and getattr(tk_grace, "returncode", 1) == 0:
+                        tree_killed = True
+        if not tree_killed and valid_pid is not None:
             try:
                 tk_res = subprocess.run(
                     ["taskkill", "/T", "/F", "/PID", str(valid_pid)],
@@ -5196,10 +5263,8 @@ def _terminate_temp_browser_proc(
                 with contextlib.suppress(OSError, ProcessLookupError):
                     term_fn()
             if callable(wait_fn):
-                try:
+                with contextlib.suppress(Exception):
                     wait_fn(timeout=eff_graceful)
-                except Exception:
-                    pass
             if _is_proc_running() and callable(kill_fn):
                 with contextlib.suppress(OSError, ProcessLookupError):
                     kill_fn()
@@ -5208,8 +5273,8 @@ def _terminate_temp_browser_proc(
                 wait_fn(timeout=3.0)
         return bool(tree_killed and not _is_proc_running())
 
-    # POSIX: always clean up the entire process group (start_new_session=True -> pgid == pid),
-    # even if the parent process has already exited or exits before its child processes.
+    # POSIX: allow Firefox main process to flush cookies.sqlite-wal cleanly before
+    # escalating to the whole process group.
     target_pgid: int | None = None
     if isinstance(pgid, int) and pgid > 0:
         target_pgid = pgid
@@ -5244,16 +5309,9 @@ def _terminate_temp_browser_proc(
             return "unknown"
 
     deadline = time.monotonic() + eff_graceful
-    pg_term_sent = False
-    if has_killpg and target_pgid is not None:
-        try:
-            os.killpg(target_pgid, signal.SIGTERM)
-            pg_term_sent = True
-        except ProcessLookupError:
-            pg_term_sent = False
-        except (PermissionError, OSError):
-            pg_term_sent = False
 
+    # Phase 1: signal ONLY the main browser process (SIGTERM) so Firefox runs its
+    # normal shutdown sequence and checkpoints cookies.sqlite-wal cleanly.
     if _is_proc_running() and callable(term_fn):
         with contextlib.suppress(OSError, ProcessLookupError):
             term_fn()
@@ -5266,14 +5324,20 @@ def _terminate_temp_browser_proc(
         except Exception:
             pass
 
-    # Even after parent wait() returns (or parent exited earlier), wait briefly for the
-    # entire process group to exit before escalating to SIGKILL.
-    if pg_term_sent:
-        while _pgid_state() == "alive":
-            rem = deadline - time.monotonic()
-            if rem <= 0:
-                break
-            time.sleep(min(0.05, rem))
+    # Wait briefly for any helper child processes and profile lock to release naturally.
+    while (_pgid_state() == "alive" or not _profile_lock_released(profile_dir)) and time.monotonic() < deadline:
+        rem = deadline - time.monotonic()
+        if rem <= 0:
+            break
+        time.sleep(min(0.05, rem))
+
+    # Phase 2: if any process in the group still lingers, send SIGTERM to the group first.
+    if has_killpg and target_pgid is not None and _pgid_state() == "alive":
+        with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
+            os.killpg(target_pgid, signal.SIGTERM)
+        pg_grace = time.monotonic() + min(1.5, max(0.05, eff_graceful * 0.25))
+        while _pgid_state() == "alive" and time.monotonic() < pg_grace:
+            time.sleep(0.05)
 
     still_pg_alive = _pgid_state() == "alive"
     still_proc_running = _is_proc_running()
@@ -5299,14 +5363,136 @@ def _terminate_temp_browser_proc(
     return valid_pid is None
 
 
+_CHATGPT_PERSIST_COOKIE_NAMES = frozenset(
+    {
+        "__secure-next-auth.session-token",
+        "oai-did",
+        "cf_clearance",
+        "_puid",
+        "_account",
+        "oai-client-auth-info",
+        "oai-client-session-epoch",
+    }
+)
+
+
+def _is_relevant_chatgpt_cookie(name: str, domain: str) -> bool:
+    dom = str(domain or "").strip().lower().lstrip(".")
+    if dom and not (dom == "chatgpt.com" or dom.endswith(".chatgpt.com")):
+        return False
+    low = str(name or "").strip().lower()
+    if not low:
+        return False
+    if low in _CHATGPT_PERSIST_COOKIE_NAMES:
+        return True
+    return low.startswith("__secure-next-auth.session-token.")
+
+
+def _extract_bidi_chatgpt_cookies(ws: _BiDiWSClient, req_id: int, timeout: float) -> tuple[str, int]:
+    """Read chatgpt.com session/clearance cookies via WebDriver BiDi storage.getCookies."""
+    try:
+        resp = ws.rpc(req_id, "storage.getCookies", {}, timeout=timeout)
+        req_id += 1
+        if resp.get("type") != "success":
+            return "", req_id
+        raw_cookies = (resp.get("result") or {}).get("cookies") or []
+        if not isinstance(raw_cookies, list):
+            return "", req_id
+        pairs: dict[str, str] = {}
+        for item in raw_cookies:
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get("name") or "").strip()
+            domain = str(item.get("domain") or "").strip()
+            if not _is_relevant_chatgpt_cookie(name, domain):
+                continue
+            val_obj = item.get("value")
+            if isinstance(val_obj, dict):
+                val = str(val_obj.get("value") or "").strip()
+            else:
+                val = str(val_obj or "").strip()
+            if val:
+                pairs[name] = val
+        return "; ".join(f"{k}={v}" for k, v in pairs.items()), req_id
+    except Exception:
+        return "", req_id + 1
+
+
+def _read_chatgpt_cookies_from_firefox_profile(profile_dir: str | Path | None) -> str:
+    """Read non-expired chatgpt.com session cookies from a private copy of Firefox cookies.sqlite."""
+    if not profile_dir:
+        return ""
+    profile_path = Path(profile_dir).expanduser()
+    src_db = profile_path / "cookies.sqlite"
+    if not src_db.is_file():
+        return ""
+    import sqlite3
+    import tempfile
+
+    tmp_dir = tempfile.mkdtemp(prefix="dotweb2pc-cookies-")
+    conn = None
+    try:
+        copy_db = Path(tmp_dir) / "cookies.sqlite"
+        shutil.copyfile(src_db, copy_db)
+        for suffix in ("-wal", "-shm"):
+            wal_src = profile_path / f"cookies.sqlite{suffix}"
+            with contextlib.suppress(OSError):
+                st = os.lstat(wal_src)
+                if stat.S_ISREG(st.st_mode) and st.st_size <= 16 * 1024 * 1024:
+                    shutil.copyfile(wal_src, Path(tmp_dir) / f"cookies.sqlite{suffix}")
+        conn = sqlite3.connect(str(copy_db), timeout=1.0)
+        conn.execute("PRAGMA trusted_schema = OFF")
+        now_sec = int(time.time())
+        rows = conn.execute(
+            "SELECT host, name, value, expiry FROM moz_cookies "
+            "WHERE host LIKE '%chatgpt.com'"
+        ).fetchall()
+        pairs: dict[str, str] = {}
+        for host, name, val, expiry in rows:
+            name_s = str(name or "").strip()
+            val_s = str(val or "").strip()
+            if not val_s or not _is_relevant_chatgpt_cookie(name_s, str(host or "")):
+                continue
+            if isinstance(expiry, (int, float)) and expiry > 0 and expiry <= now_sec:
+                continue
+            pairs[name_s] = val_s
+        return "; ".join(f"{k}={v}" for k, v in pairs.items())
+    except (OSError, ValueError, sqlite3.Error):
+        return ""
+    finally:
+        if conn is not None:
+            with contextlib.suppress(Exception):
+                conn.close()
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def _parse_strict_session_json(raw_body: str) -> dict[str, Any]:
+    """Parse /api/auth/session JSON strictly so logged-out HTML redirects cannot yield false JWTs."""
+    text = str(raw_body or "").strip()
+    if not text or not text.startswith("{"):
+        return {}
+    try:
+        obj = json.loads(text)
+    except ValueError:
+        return {}
+    if not isinstance(obj, dict):
+        return {}
+    if not str(obj.get("accessToken") or obj.get("access_token") or "").strip():
+        return {}
+    return parse_session_credential_input(obj)
+
+
 def _bidi_extract_chatgpt_session(
     port: int,
     *,
     timeout_sec: float = 45.0,
     dot_url: str = "",
     allow_direct_navigate: bool = True,
+    force_refresh: bool = True,
+    failed_token_iat: int | float | None = None,
+    close_browser: bool = False,
 ) -> dict[str, Any]:
-    """Connect over loopback WebDriver BiDi and fetch /api/auth/session JSON."""
+    """Connect over loopback WebDriver BiDi and fetch /api/auth/session JSON + cookies."""
     deadline = time.monotonic() + max(5.0, float(timeout_sec))
 
     def _rem(cap: float = 20.0) -> float:
@@ -5350,59 +5536,81 @@ def _bidi_extract_chatgpt_session(
             )
             req_id += 1
 
-        # Strategy 1: in-page fetch('/api/auth/session', {credentials: 'include'})
-        fetch_expr = (
-            "(async () => {"
-            "  try {"
-            "    const res = await fetch('/api/auth/session', { credentials: 'include' });"
-            "    const text = await res.text();"
-            "    return JSON.stringify({ status: res.status, title: document.title || '', body: text });"
-            "  } catch (e) {"
-            "    return JSON.stringify({ status: -1, title: document.title || '', body: '', error: String(e) });"
-            "  }"
-            "})()"
+        # Strategy 1: in-page fetch('/api/auth/session?refresh=true&reason=token_expired', {credentials:'include', cache:'no-store'})
+        # with fallback to plain '/api/auth/session'.
+        fetch_urls = (
+            ["/api/auth/session?refresh=true&reason=token_expired", "/api/auth/session"]
+            if force_refresh
+            else ["/api/auth/session"]
         )
-        eval_resp = ws.rpc(
-            req_id,
-            "script.evaluate",
-            {
-                "expression": fetch_expr,
-                "target": {"context": ctx_id},
-                "awaitPromise": True,
-                "resultOwnership": "none",
-            },
-            timeout=_rem(25.0),
-        )
-        req_id += 1
-        raw_val = (((eval_resp.get("result") or {}).get("result") or {}).get("value"))
-        info = json.loads(raw_val) if isinstance(raw_val, str) and raw_val.strip().startswith("{") else {}
-        http_status = info.get("status")
-        title = str(info.get("title") or "")
-        body = str(info.get("body") or "")
+        extra_hdrs: dict[str, str] = {"Cache-Control": "no-cache"}
+        if force_refresh and isinstance(failed_token_iat, (int, float)) and not isinstance(failed_token_iat, bool):
+            extra_hdrs["X-OpenAI-Failed-Access-Token-Iat"] = str(int(failed_token_iat))
 
-        if _detect_cloudflare_challenge(title, body, status=http_status if isinstance(http_status, int) else None):
-            return {
-                "ok": False,
-                "error_code": "CLOUDFLARE_CHALLENGE",
-                "error": "触发 Cloudflare 安全验证，请以登录模式打开该账号窗口完成验证后重试。",
-            }
+        for target_path in fetch_urls:
+            hdrs_json = json.dumps(extra_hdrs if "refresh=true" in target_path else {"Cache-Control": "no-cache"})
+            fetch_expr = (
+                "(async () => {"
+                "  try {"
+                f"    const res = await fetch({json.dumps(target_path)}, {{ credentials: 'include', cache: 'no-store', headers: {hdrs_json} }});"
+                "    const text = await res.text();"
+                "    return JSON.stringify({ status: res.status, title: document.title || '', body: text });"
+                "  } catch (e) {"
+                "    return JSON.stringify({ status: -1, title: document.title || '', body: '', error: String(e) });"
+                "  }"
+                "})()"
+            )
+            eval_resp = ws.rpc(
+                req_id,
+                "script.evaluate",
+                {
+                    "expression": fetch_expr,
+                    "target": {"context": ctx_id},
+                    "awaitPromise": True,
+                    "resultOwnership": "none",
+                },
+                timeout=_rem(25.0),
+            )
+            req_id += 1
+            raw_val = (((eval_resp.get("result") or {}).get("result") or {}).get("value"))
+            info = json.loads(raw_val) if isinstance(raw_val, str) and raw_val.strip().startswith("{") else {}
+            http_status = info.get("status")
+            title = str(info.get("title") or "")
+            body = str(info.get("body") or "")
 
-        parsed = parse_session_credential_input(body) if body else {}
-        if parsed.get("access_token"):
-            return {"ok": True, "parsed": parsed}
+            if _detect_cloudflare_challenge(title, body, status=http_status if isinstance(http_status, int) else None):
+                return {
+                    "ok": False,
+                    "error_code": "CLOUDFLARE_CHALLENGE",
+                    "error": "触发 Cloudflare 安全验证，请以登录模式打开该账号窗口完成验证后重试。",
+                }
+
+            if http_status == 200 and body:
+                parsed = _parse_strict_session_json(body)
+                if parsed.get("access_token"):
+                    bidi_cookies, req_id = _extract_bidi_chatgpt_cookies(ws, req_id, timeout=_rem(8.0))
+                    if bidi_cookies:
+                        parsed["cookies"] = bidi_cookies
+                    return {"ok": True, "parsed": parsed}
 
         # Strategy 2: direct navigation to /api/auth/session fallback
         if allow_direct_navigate:
+            nav_session_url = (
+                "https://chatgpt.com/api/auth/session?refresh=true&reason=token_expired"
+                if force_refresh
+                else "https://chatgpt.com/api/auth/session"
+            )
             ws.rpc(
                 req_id,
                 "browsingContext.navigate",
-                {"context": ctx_id, "url": "https://chatgpt.com/api/auth/session", "wait": "complete"},
+                {"context": ctx_id, "url": nav_session_url, "wait": "complete"},
                 timeout=_rem(25.0),
             )
             req_id += 1
             read_expr = (
                 "(() => JSON.stringify({"
                 "  title: document.title || '',"
+                "  url: location.href || '',"
                 "  body: (document.body && document.body.innerText) ? document.body.innerText : ''"
                 "}))()"
             )
@@ -5428,8 +5636,11 @@ def _bidi_extract_chatgpt_session(
                     "error_code": "CLOUDFLARE_CHALLENGE",
                     "error": "触发 Cloudflare 安全验证，请以登录模式打开该账号窗口完成验证后重试。",
                 }
-            parsed = parse_session_credential_input(nav_body) if nav_body else {}
+            parsed = _parse_strict_session_json(nav_body) if nav_body else {}
             if parsed.get("access_token"):
+                bidi_cookies, req_id = _extract_bidi_chatgpt_cookies(ws, req_id, timeout=_rem(8.0))
+                if bidi_cookies:
+                    parsed["cookies"] = bidi_cookies
                 return {"ok": True, "parsed": parsed}
 
         return {
@@ -5452,6 +5663,9 @@ def _bidi_extract_chatgpt_session(
     finally:
         if ws is not None:
             if session_opened:
+                if close_browser:
+                    with contextlib.suppress(Exception):
+                        ws.rpc(998, "browser.close", {}, timeout=3.0)
                 with contextlib.suppress(Exception):
                     ws.rpc(999, "session.end", {}, timeout=1.5)
             ws.close()
@@ -5682,15 +5896,26 @@ def extract_account_api_token_via_browser(
                         )
 
             rem = max(5.0, deadline - time.monotonic())
+            prev_iat = None
+            with contextlib.suppress(Exception):
+                prev_cred = _unseal_account_credentials(state_dir, target_id)
+                prev_tok = str(prev_cred.get("access_token") or "").strip()
+                if prev_tok:
+                    prev_jwt = decode_jwt_payload(prev_tok) or {}
+                    if isinstance(prev_jwt.get("iat"), (int, float)) and not isinstance(prev_jwt.get("iat"), bool):
+                        prev_iat = prev_jwt.get("iat")
             extract_res = _bidi_extract_chatgpt_session(
                 target_port,
                 timeout_sec=rem,
                 dot_url=str(acc_snapshot.get("dot_url") or "").strip(),
                 allow_direct_navigate=not reuse_existing,
+                force_refresh=True,
+                failed_token_iat=prev_iat,
+                close_browser=not reuse_existing,
             )
         finally:
             if proc is not None:
-                cleaned = _terminate_temp_browser_proc(proc, pgid=proc_pgid)
+                cleaned = _terminate_temp_browser_proc(proc, pgid=proc_pgid, profile_dir=profile_dir)
                 if not cleaned:
                     cleanup_uncertain = True
                     _mark_browser_cleanup_uncertain(state_dir, profile_dir)
@@ -5713,22 +5938,43 @@ def extract_account_api_token_via_browser(
 
     raw_expires = parsed.get("expires_at")
     exp_dt = _parse_iso_utc(raw_expires)
+    now_utc = _utc_now()
+    if exp_dt is not None and exp_dt <= now_utc:
+        return _fail(
+            "TOKEN_EXPIRED",
+            "浏览器返回的 Access Token 已过期，请重新登录该账号。",
+            set_backoff=True,
+        )
     norm_expires = _iso_utc(exp_dt) if exp_dt is not None else None
     parsed_acct_id = str(parsed.get("chatgpt_account_id") or "").strip()
     parsed_email = str(parsed.get("email") or "").strip()
+    extracted_cookies = str(parsed.get("cookies") or "").strip()
+    if not extracted_cookies and extract_browser in ("firefox", "builtin") and profile_dir:
+        extracted_cookies = _read_chatgpt_cookies_from_firefox_profile(profile_dir)
 
     discovered_room_id = ""
     discovered_dot_id = ""
-    if not str(acc_snapshot.get("room_id") or "").strip():
-        probe_acct_id = parsed_acct_id or str(acc_snapshot.get("chatgpt_account_id") or "").strip()
-        with contextlib.suppress(Exception):
-            dots = list_dots(access_token, probe_acct_id or None)
+    probe_acct_id = parsed_acct_id or str(acc_snapshot.get("chatgpt_account_id") or "").strip()
+    try:
+        dots = list_dots(access_token, probe_acct_id or None)
+        if not str(acc_snapshot.get("room_id") or "").strip():
             picked = pick_default_dot(dots if isinstance(dots, list) else [])
             if picked and picked.get("room_id"):
                 discovered_room_id = _validate_room_id(picked["room_id"])
                 discovered_dot_id = _validate_meta_str(
                     picked.get("dot_id") or "", field_label="dot_id", max_len=128
                 )
+    except DotApiError as exc:
+        if exc.code in ("AUTH_EXPIRED", "CF_CHALLENGE") or exc.status in (401, 403):
+            err_code = "CLOUDFLARE_CHALLENGE" if (exc.code == "CF_CHALLENGE" or exc.status == 403) else "SESSION_LOGGED_OUT"
+            err_msg = (
+                "提取的 Token 连通校验触发 Cloudflare 拦截，请检查网络或重新登录。"
+                if err_code == "CLOUDFLARE_CHALLENGE"
+                else "提取的 Access Token 校验未通过（401），登录态可能已失效，请重新登录该账号。"
+            )
+            return _fail(err_code, err_msg, set_backoff=True)
+    except Exception:
+        pass
 
     now_iso = _iso_utc(_utc_now())
     switched_to_api = False
@@ -5767,7 +6013,12 @@ def extract_account_api_token_via_browser(
             }
 
         existing_cred = _unseal_account_credentials(state_dir, target_id, state=state)
-        cookies = str(existing_cred.get("cookies") or "").strip()
+        existing_cookies = str(existing_cred.get("cookies") or "").strip()
+        cookies = (
+            merge_cookie_headers(existing_cookies, extracted_cookies, replace_session_family=True)
+            if extracted_cookies
+            else existing_cookies
+        )
         chatgpt_account_id = (
             parsed_acct_id
             or str(existing_cred.get("chatgpt_account_id") or target.get("chatgpt_account_id") or "").strip()
@@ -5848,10 +6099,18 @@ def auto_refresh_expiring_tokens(
     state_dir: str | Path | None,
     *,
     lead_minutes: int | None = None,
+    keepalive_hours: float | None = _DEFAULT_SESSION_KEEPALIVE_HOURS,
     timeout_sec: float = 60.0,
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Serially scan eligible API slots and refresh expired or expiring tokens via hidden browser."""
+    """Serially scan eligible API slots and refresh expiring or stale-keepalive tokens.
+
+    Scheme C hybrid strategy:
+    - Triggers when missing token, JWT exp enters lead window, or session has been
+      idle longer than keepalive_hours (default 36h) to catch sliding cookie rotation.
+    - Prefers lightweight HTTP cookie refresh (with Set-Cookie rotation persistence)
+      when cookies are present in vault, automatically falling back to hidden browser.
+    """
     current = _utc_now(now)
     path = _pool_path(state_dir)
     with get_file_lock(path):
@@ -5866,6 +6125,16 @@ def auto_refresh_expiring_tokens(
         else int(settings.get("token_refresh_lead_minutes", _DEFAULT_TOKEN_REFRESH_LEAD_MINUTES))
     )
     threshold_dt = current + timedelta(minutes=eff_lead)
+    eff_keepalive_hours = (
+        float(keepalive_hours)
+        if isinstance(keepalive_hours, (int, float)) and not isinstance(keepalive_hours, bool) and keepalive_hours > 0
+        else None
+    )
+    keepalive_cutoff = (
+        current - timedelta(hours=eff_keepalive_hours)
+        if eff_keepalive_hours is not None
+        else None
+    )
 
     checked = 0
     refreshed: list[str] = []
@@ -5881,7 +6150,11 @@ def auto_refresh_expiring_tokens(
         if str(acc.get("status") or "").strip().lower() == "disabled":
             skipped.append({"account_id": acc_id, "reason": "disabled"})
             continue
-        if not _slot_can_auto_extract_token(acc):
+
+        meta = _inspect_api_cred_meta(state_dir, acc)
+        has_cookies = bool(meta.get("has_cookies"))
+        can_browser = _slot_can_auto_extract_token(acc)
+        if not can_browser and not has_cookies:
             skipped.append({"account_id": acc_id, "reason": "cannot_auto_extract"})
             continue
 
@@ -5891,24 +6164,57 @@ def auto_refresh_expiring_tokens(
             skipped.append({"account_id": acc_id, "reason": "backoff"})
             continue
 
-        meta = _inspect_api_cred_meta(state_dir, acc)
         has_token = bool(meta.get("has_access_token"))
         exp_dt = _parse_iso_utc(meta.get("token_expires_at"))
-        if has_token and exp_dt is None:
+        last_activity_dt = (
+            _parse_iso_utc(acc.get("last_token_refresh_at"))
+            or _parse_iso_utc(meta.get("updated_at"))
+            or _parse_iso_utc(acc.get("updated_at"))
+        )
+        needs_keepalive = bool(
+            keepalive_cutoff is not None
+            and last_activity_dt is not None
+            and last_activity_dt <= keepalive_cutoff
+        )
+
+        if has_token and exp_dt is None and not needs_keepalive:
             skipped.append({"account_id": acc_id, "reason": "expiry_unknown"})
             continue
-        if has_token and exp_dt is not None and exp_dt > threshold_dt:
+        if has_token and exp_dt is not None and exp_dt > threshold_dt and not needs_keepalive:
             skipped.append({"account_id": acc_id, "reason": "not_expiring"})
             continue
 
         try:
-            res = extract_account_api_token_via_browser(
+            if has_cookies:
+                res = refresh_account_api_token(
+                    state_dir,
+                    acc_id,
+                    allow_browser_fallback=can_browser,
+                    timeout_sec=timeout_sec,
+                )
+            else:
+                res = extract_account_api_token_via_browser(
+                    state_dir,
+                    acc_id,
+                    hidden=True,
+                    switch_to_api=False,
+                    timeout_sec=timeout_sec,
+                )
+        except DotApiError as exc:
+            _record_token_refresh_failure(
                 state_dir,
                 acc_id,
-                hidden=True,
-                switch_to_api=False,
-                timeout_sec=timeout_sec,
+                error_message=redact_sensitive(str(exc)),
+                set_backoff=True,
             )
+            failed.append(
+                {
+                    "account_id": acc_id,
+                    "error_code": str(exc.code or "EXTRACTION_FAILED"),
+                    "error": redact_sensitive(str(exc)),
+                }
+            )
+            continue
         except Exception as exc:
             failed.append(
                 {

@@ -3051,6 +3051,56 @@ def _resolve_api_auth(account_id: str = "", room_id: str = "", auth_file: Path |
     raise NeedHuman(_API_AUTH_MISSING_MSG)
 
 
+def _merge_set_cookies_into_header(cookie_header: str, resp_headers) -> str:
+    """Apply HTTP Set-Cookie headers onto an existing Cookie header string."""
+    pairs: dict[str, str] = {}
+    for part in str(cookie_header or "").split(";"):
+        if "=" not in part:
+            continue
+        k, v = part.split("=", 1)
+        k_s, v_s = k.strip(), v.strip()
+        if k_s and v_s != "":
+            pairs[k_s] = v_s
+    if resp_headers is None:
+        return "; ".join(f"{k}={v}" for k, v in pairs.items())
+    get_all = getattr(resp_headers, "get_all", None)
+    raw_list = list(get_all("Set-Cookie") or []) if callable(get_all) else (
+        [resp_headers.get("Set-Cookie")] if getattr(resp_headers, "get", None) and resp_headers.get("Set-Cookie") else []
+    )
+    now_utc = datetime.datetime.now(datetime.timezone.utc)
+    for raw_hdr in raw_list:
+        parts = [p.strip() for p in str(raw_hdr or "").split(";") if p.strip()]
+        if not parts or "=" not in parts[0]:
+            continue
+        k, v = parts[0].split("=", 1)
+        k_s, v_s = k.strip(), v.strip()
+        if not k_s:
+            continue
+        expired = v_s == ""
+        for attr in parts[1:]:
+            if "=" not in attr:
+                continue
+            ak, av = attr.split("=", 1)
+            ak_low = ak.strip().lower()
+            av_s = av.strip()
+            if ak_low == "max-age":
+                with contextlib.suppress(ValueError):
+                    if int(av_s) <= 0:
+                        expired = True
+            elif ak_low == "expires":
+                with contextlib.suppress(Exception):
+                    dt = email.utils.parsedate_to_datetime(av_s)
+                    if dt.tzinfo is None:
+                        dt = dt.replace(tzinfo=datetime.timezone.utc)
+                    if dt.astimezone(datetime.timezone.utc) <= now_utc:
+                        expired = True
+        if expired:
+            pairs.pop(k_s, None)
+        else:
+            pairs[k_s] = v_s
+    return "; ".join(f"{k}={v}" for k, v in pairs.items())
+
+
 def _refresh_chatgpt_session(auth: dict, ssl_ctx=None, timeout: float = 30.0, auth_file: Path | None = None) -> dict:
     cookies = str((auth or {}).get("cookies") or "").strip()
     if not cookies:
@@ -3059,12 +3109,25 @@ def _refresh_chatgpt_session(auth: dict, ssl_ctx=None, timeout: float = 30.0, au
         "Cookie": cookies,
         "User-Agent": API_USER_AGENT,
         "Accept": "application/json",
+        "Cache-Control": "no-cache",
         "oai-language": "en-US",
     }
-    req = urllib.request.Request(API_SESSION_URL, headers=headers, method="GET")
-    try:
+    old_tok = str((auth or {}).get("access_token") or "").strip()
+    if old_tok:
+        old_jwt = _decode_jwt_payload(old_tok)
+        if isinstance(old_jwt, dict) and isinstance(old_jwt.get("iat"), (int, float)) and not isinstance(old_jwt.get("iat"), bool):
+            headers["X-OpenAI-Failed-Access-Token-Iat"] = str(int(old_jwt["iat"]))
+
+    def _fetch_session(target_url: str, req_headers: dict) -> tuple[str, str]:
+        req = urllib.request.Request(target_url, headers=req_headers, method="GET")
         with urllib.request.urlopen(req, timeout=timeout, context=ssl_ctx or ssl.create_default_context()) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
+            body_text = resp.read().decode("utf-8", errors="replace")
+            merged_cookies = _merge_set_cookies_into_header(req_headers.get("Cookie", ""), getattr(resp, "headers", None))
+            return body_text, merged_cookies
+
+    force_url = f"{API_SESSION_URL}?refresh=true&reason=token_expired"
+    try:
+        raw, cookies = _fetch_session(force_url, headers)
     except urllib.error.HTTPError as exc:
         body_snip = ""
         with contextlib.suppress(Exception):
@@ -3092,6 +3155,18 @@ def _refresh_chatgpt_session(auth: dict, ssl_ctx=None, timeout: float = 30.0, au
     session_obj = None
     with contextlib.suppress(json.JSONDecodeError):
         session_obj = json.loads(raw)
+    if not isinstance(session_obj, dict) or not str(session_obj.get("accessToken") or session_obj.get("access_token") or "").strip():
+        # Fall back once to plain /api/auth/session if forced-refresh query returned empty.
+        fb_headers = {
+            "Cookie": cookies,
+            "User-Agent": API_USER_AGENT,
+            "Accept": "application/json",
+            "Cache-Control": "no-cache",
+            "oai-language": "en-US",
+        }
+        with contextlib.suppress(Exception):
+            raw_fb, cookies = _fetch_session(API_SESSION_URL, fb_headers)
+            session_obj = json.loads(raw_fb)
     if not isinstance(session_obj, dict):
         raise NeedHuman(_API_AUTH_MISSING_MSG)
     access_token = str(session_obj.get("accessToken") or session_obj.get("access_token") or "").strip()

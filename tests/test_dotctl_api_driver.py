@@ -330,7 +330,7 @@ def test_api_driver_401_auto_refresh_and_studio_writeback(tmp_path: Path, monkey
     def _mock_urlopen(req, timeout=30, context=None):
         if req.full_url.startswith("http://127.0.0.1:"):
             return real_urlopen(req, timeout=timeout)
-        if req.full_url == mod.API_SESSION_URL:
+        if req.full_url.startswith(mod.API_SESSION_URL):
             assert "__Secure-next-auth.session-token=sess123" in dict(req.header_items()).get("Cookie", "")
             return _FakeResponse({"accessToken": new_tok, "account": {"id": "cgpt_new"}, "user": {"email": "user@example.com"}})
         if "/backend-api/messaging/rooms/room_r1/messages" in req.full_url:
@@ -541,7 +541,7 @@ def test_do_status_cmd_launch_restart_and_no_browser_spawn(tmp_path: Path, monke
     )
 
     def _mock_urlopen(req, timeout=30, context=None):
-        if req.full_url == mod.API_SESSION_URL:
+        if req.full_url.startswith(mod.API_SESSION_URL):
             return _FakeResponse({"accessToken": new_tok})
         if "/messages" in req.full_url:
             return _FakeResponse(

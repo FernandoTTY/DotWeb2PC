@@ -588,3 +588,90 @@ def test_api_slot_default_auth_browser_and_auth_window_lifecycle(
     assert early_stopped["stopped"] is False
     assert early_stopped["session_persisted"] is True
     assert early_stopped["session_state"] == "saved"
+
+
+def test_refresh_session_token_force_refresh_rotates_set_cookie_and_rejects_expired(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fresh_tok = _make_jwt(
+        {
+            "exp": _future_exp(6),
+            "iat": int(datetime.now(timezone.utc).timestamp()),
+            "https://api.openai.com/auth": {"chatgpt_account_id": "acct_rot"},
+            "https://api.openai.com/profile": {"email": "rot@example.com"},
+        }
+    )
+    expired_tok = _make_jwt({"exp": _past_exp(1), "email": "old@example.com"})
+
+    seen_reqs: list[tuple[str, dict[str, str]]] = []
+
+    class _HdrResp(_FakeHttpResp):
+        def __init__(self, body: dict | str, set_cookies: list[str] | None = None, status: int = 200) -> None:
+            super().__init__(body, status=status)
+            msg = Message()
+            for sc in (set_cookies or []):
+                msg.add_header("Set-Cookie", sc)
+            self.headers = msg
+
+    def _fake_urlopen(req, timeout=15.0, context=None):
+        hdrs = {k.lower(): v for k, v in req.header_items()}
+        seen_reqs.append((req.full_url, hdrs))
+        if "reject_expired" in hdrs.get("cookie", ""):
+            return _HdrResp({"accessToken": expired_tok})
+        return _HdrResp(
+            {"accessToken": fresh_tok, "account": {"id": "acct_rot"}, "user": {"email": "rot@example.com"}},
+            set_cookies=[
+                "__Secure-next-auth.session-token.0=NEW_CHUNK_0; Path=/; HttpOnly; Secure",
+                "__Secure-next-auth.session-token.1=NEW_CHUNK_1; Path=/; HttpOnly; Secure",
+                "obsolete_cookie=gone; Max-Age=0; Path=/",
+            ],
+        )
+
+    monkeypatch.setattr(api, "urlopen", _fake_urlopen)
+
+    init_cookies = (
+        "__Secure-next-auth.session-token.0=OLD_0; "
+        "__Secure-next-auth.session-token.1=OLD_1; "
+        "oai-did=dev-123; obsolete_cookie=keep"
+    )
+    res = api.refresh_session_token(
+        init_cookies,
+        force_refresh=True,
+        failed_token_iat=1700000000,
+    )
+    assert res["access_token"] == fresh_tok
+    assert res["cookies_rotated"] is True
+    assert "__Secure-next-auth.session-token.0=NEW_CHUNK_0" in res["cookies"]
+    assert "__Secure-next-auth.session-token.1=NEW_CHUNK_1" in res["cookies"]
+    assert "oai-did=dev-123" in res["cookies"]
+    assert "obsolete_cookie=" not in res["cookies"]
+    assert seen_reqs[0][0] == f"{api.SESSION_URL}?refresh=true&reason=token_expired"
+    assert seen_reqs[0][1].get("x-openai-failed-access-token-iat") == "1700000000"
+
+    # Already-expired JWT returned by /api/auth/session must raise AUTH_EXPIRED.
+    with pytest.raises(api.DotApiError) as exc_info:
+        api.refresh_session_token("reject_expired=1", force_refresh=False)
+    assert exc_info.value.code == "AUTH_EXPIRED"
+
+
+def test_parse_session_credential_rejects_unrelated_jwt_and_merges_session_chunks() -> None:
+    # A random JWT without exp / OpenAI claims inside noisy HTML must not be captured as access_token.
+    noise_jwt = _make_jwt({"nonce": "abc123", "challenge": "turnstile"})
+    noisy_html = f"<html><body>login page token={noise_jwt}</body></html>"
+    parsed = api.parse_session_credential_input(noisy_html)
+    assert parsed["access_token"] == ""
+
+    # Replacing session-token family drops old chunks (.0/.1/.2) while preserving oai-did & cf_clearance.
+    existing = (
+        "__Secure-next-auth.session-token.0=old0; "
+        "__Secure-next-auth.session-token.1=old1; "
+        "__Secure-next-auth.session-token.2=old2; "
+        "oai-did=did-1; cf_clearance=cf-1"
+    )
+    incoming = "__Secure-next-auth.session-token.0=new0; __Secure-next-auth.session-token.1=new1"
+    merged = api.merge_cookie_headers(existing, incoming, replace_session_family=True)
+    assert "__Secure-next-auth.session-token.0=new0" in merged
+    assert "__Secure-next-auth.session-token.1=new1" in merged
+    assert "__Secure-next-auth.session-token.2=" not in merged
+    assert "oai-did=did-1" in merged
+    assert "cf_clearance=cf-1" in merged

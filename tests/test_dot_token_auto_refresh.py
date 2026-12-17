@@ -53,6 +53,7 @@ def _isolate_process_signals(monkeypatch: pytest.MonkeyPatch):
         monkeypatch.setattr(os, "killpg", _fake_killpg)
     monkeypatch.setattr(os, "kill", _fake_kill)
     monkeypatch.setattr(pool.subprocess, "run", _safe_run)
+    monkeypatch.setattr(pool, "list_dots", lambda token, acct_id=None, **kw: [])
     return recorded
 
 
@@ -1288,4 +1289,166 @@ def test_r8_delete_confirms_exact_generation_after_edit_or_recreate(
         assert result["ok"] and result["pool"]["accounts"] == []
         assert change.call_count == 2
     assert not any(_isolate_process_signals.values())
+
+
+def test_extract_token_rejects_expired_and_failed_probe_and_persists_cookies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state_dir = tmp_path / "state"
+    acc = pool.upsert_account(
+        state_dir,
+        {"label": "Verify Slot", "browser": "api", "auth_browser": "builtin", "room_id": "room_existing"},
+    )["account"]
+    acc_id = acc["id"]
+    _create_logged_in_profile(Path(acc["profile_dir"]))
+
+    monkeypatch.setattr(pool, "_resolve_browser_executable", lambda cands, b: "/usr/bin/fake-firefox-esr")
+    monkeypatch.setattr(pool, "_pick_free_loopback_port", lambda: 45301)
+    monkeypatch.setattr(pool, "_wait_for_debug_port", lambda port, timeout, proc=None: True)
+    monkeypatch.setattr(pool, "_apply_window_state", lambda a, s, **kw: {"ok": True})
+    monkeypatch.setattr(pool.subprocess, "Popen", lambda argv, **kw: _FakeProc(pid=91001))
+
+    # 1. Expired JWT must fail with TOKEN_EXPIRED and not be written.
+    expired_tok = _make_jwt({"exp": _past_exp(1), "email": "exp@example.com"})
+    monkeypatch.setattr(
+        pool,
+        "_bidi_extract_chatgpt_session",
+        lambda port, **kw: {
+            "ok": True,
+            "parsed": {
+                "access_token": expired_tok,
+                "expires_at": datetime.fromtimestamp(_past_exp(1), tz=timezone.utc).isoformat(),
+            },
+        },
+    )
+    res_exp = pool.extract_account_api_token_via_browser(state_dir, acc_id, hidden=True)
+    assert res_exp["ok"] is False
+    assert res_exp["error_code"] == "TOKEN_EXPIRED"
+
+    # 2. Valid-looking JWT whose list_dots probe returns 401 must fail (no false-positive success).
+    fresh_tok = _make_jwt({"exp": _future_exp(48), "email": "live@example.com"})
+    bidi_kwargs: list[dict[str, Any]] = []
+
+    def _bidi_ok(port: int, **kw: Any) -> dict[str, Any]:
+        bidi_kwargs.append(dict(kw))
+        return {
+            "ok": True,
+            "parsed": {
+                "access_token": fresh_tok,
+                "cookies": "__Secure-next-auth.session-token.0=s0; __Secure-next-auth.session-token.1=s1; oai-did=d1",
+                "chatgpt_account_id": "acct_live",
+                "email": "live@example.com",
+                "expires_at": datetime.fromtimestamp(_future_exp(48), tz=timezone.utc).isoformat(),
+            },
+        }
+
+    monkeypatch.setattr(pool, "_bidi_extract_chatgpt_session", _bidi_ok)
+    monkeypatch.setattr(
+        pool,
+        "list_dots",
+        lambda token, acct_id=None, **kw: (_ for _ in ()).throw(
+            DotApiError("Unauthorized", code="AUTH_EXPIRED", status=401)
+        ),
+    )
+    res_401 = pool.extract_account_api_token_via_browser(state_dir, acc_id, hidden=True)
+    assert res_401["ok"] is False
+    assert res_401["error_code"] == "SESSION_LOGGED_OUT"
+    assert bidi_kwargs[-1].get("close_browser") is True
+    assert bidi_kwargs[-1].get("force_refresh") is True
+
+    # 3. When list_dots succeeds, both access_token and rotated cookies are sealed in vault.
+    monkeypatch.setattr(pool, "list_dots", lambda token, acct_id=None, **kw: [])
+    res_ok = pool.extract_account_api_token_via_browser(state_dir, acc_id, hidden=True)
+    assert res_ok["ok"] is True
+    auth = pool.get_account_runtime_auth(state_dir, acc_id)
+    assert auth["access_token"] == fresh_tok
+    assert "__Secure-next-auth.session-token.0=s0" in auth["cookies"]
+    assert "oai-did=d1" in auth["cookies"]
+
+
+def test_auto_refresh_scheme_c_keepalive_prefers_http_cookies_and_falls_back_on_403(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state_dir = tmp_path / "state"
+    acc = pool.upsert_account(
+        state_dir,
+        {"label": "Scheme C Slot", "browser": "api", "auth_browser": "builtin", "room_id": "room_sc"},
+    )["account"]
+    acc_id = acc["id"]
+    _create_logged_in_profile(Path(acc["profile_dir"]))
+
+    # Seed slot with a long-lived JWT (expires in 120h) + cookies, and simulate 40h idle (past 36h keepalive).
+    long_tok = _make_jwt({"exp": _future_exp(120), "email": "sc@example.com"})
+    pool.set_account_credentials(
+        state_dir,
+        acc_id,
+        json.dumps(
+            {
+                "accessToken": long_tok,
+                "cookies": "__Secure-next-auth.session-token.0=old_s0; oai-did=did_sc",
+            }
+        ),
+        skip_probe=True,
+    )
+
+    rotated_tok = _make_jwt({"exp": _future_exp(200), "email": "sc@example.com"})
+    http_calls: list[str] = []
+    browser_calls: list[str] = []
+
+    def _fake_http_refresh(cookies: str, **kw: Any) -> dict[str, Any]:
+        http_calls.append(cookies)
+        return {
+            "access_token": rotated_tok,
+            "cookies": "__Secure-next-auth.session-token.0=new_s0; oai-did=did_sc",
+            "cookies_rotated": True,
+            "chatgpt_account_id": "acct_sc",
+            "email": "sc@example.com",
+            "expires_at": datetime.fromtimestamp(_future_exp(200), tz=timezone.utc).isoformat(),
+        }
+
+    def _should_not_use_browser(*a, **kw):
+        browser_calls.append("called")
+        raise AssertionError("browser fallback should not run when HTTP cookie refresh succeeds")
+
+    monkeypatch.setattr(pool, "refresh_session_token", _fake_http_refresh)
+    monkeypatch.setattr(pool, "extract_account_api_token_via_browser", _should_not_use_browser)
+
+    future_now = datetime.now(timezone.utc) + timedelta(hours=40)
+    summary = pool.auto_refresh_expiring_tokens(state_dir, lead_minutes=720, keepalive_hours=36.0, now=future_now)
+    assert summary["refreshed"] == [acc_id]
+    assert len(http_calls) == 1
+    assert browser_calls == []
+
+    auth = pool.get_account_runtime_auth(state_dir, acc_id)
+    assert auth["access_token"] == rotated_tok
+    assert "__Secure-next-auth.session-token.0=new_s0" in auth["cookies"]
+
+    # When HTTP refresh hits Cloudflare 403, Scheme C automatically falls back to hidden browser.
+    monkeypatch.setattr(
+        pool,
+        "refresh_session_token",
+        lambda cookies, **kw: (_ for _ in ()).throw(DotApiError("CF 403", code="CF_CHALLENGE", status=403)),
+    )
+    fallback_tok = _make_jwt({"exp": _future_exp(240), "email": "sc@example.com"})
+
+    def _fake_browser_fallback(st_dir, target_id, **kw):
+        browser_calls.append(target_id)
+        return {
+            "ok": True,
+            "account_id": target_id,
+            "room_id": "room_sc",
+            "account": {"id": target_id, "room_id": "room_sc", "cred_version": 99},
+            "pool": {"ok": True, "accounts": []},
+            "token_expires_at": datetime.fromtimestamp(_future_exp(240), tz=timezone.utc).isoformat(),
+        }
+
+    monkeypatch.setattr(pool, "extract_account_api_token_via_browser", _fake_browser_fallback)
+    summary_fb = pool.auto_refresh_expiring_tokens(
+        state_dir,
+        lead_minutes=720,
+        keepalive_hours=36.0,
+        now=datetime.now(timezone.utc) + timedelta(hours=80),
+    )
+    assert summary_fb["refreshed"] == [acc_id]
+    assert browser_calls == [acc_id]
 
