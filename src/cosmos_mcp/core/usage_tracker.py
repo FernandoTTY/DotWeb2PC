@@ -1939,16 +1939,43 @@ def sync_unsynced_mcp_sessions_to_cc_switch(state_root: Path) -> Dict[str, Any]:
 
 def clear_usage_history(state_root: Path) -> Dict[str, Any]:
     """Reset local usage_tracker SQLite tables (does not touch CC Switch)."""
+    backup_path = ""
     with _DB_LOCK:
         conn = _open_usage_db(state_root)
         try:
+            has_rows = any(
+                int(conn.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()[0]) > 0
+                for tbl in ("mcp_tool_calls", "task_sessions", "task_turns")
+            )
+            if has_rows:
+                stamp = time.strftime("%Y%m%d-%H%M%S")
+                bak_file = state_root / f"usage_tracker.sqlite3.bak-before-clear-{stamp}"
+                bak_conn = sqlite3.connect(str(bak_file), timeout=5.0)
+                try:
+                    conn.backup(bak_conn)
+                    backup_path = str(bak_file)
+                finally:
+                    bak_conn.close()
+                try:
+                    old_baks = sorted(
+                        state_root.glob("usage_tracker.sqlite3.bak-before-clear-*"),
+                        key=lambda p: p.stat().st_mtime,
+                        reverse=True,
+                    )
+                    for stale in old_baks[5:]:
+                        stale.unlink(missing_ok=True)
+                except Exception:
+                    pass
             conn.execute("DELETE FROM mcp_tool_calls")
             conn.execute("DELETE FROM task_sessions")
             conn.execute("DELETE FROM task_turns")
             conn.commit()
         finally:
             conn.close()
-    return {"ok": True}
+    res: Dict[str, Any] = {"ok": True}
+    if backup_path:
+        res["backup_path"] = backup_path
+    return res
 
 
 def _inspect_cc_switch_status(cc_db: Path) -> Dict[str, Any]:

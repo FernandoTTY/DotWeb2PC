@@ -8413,14 +8413,22 @@
     var clearBtn = $("usage-clear-btn");
     if (clearBtn) {
       clearBtn.addEventListener("click", function () {
+        if (!window.confirm("确定要清空全部本地 Token 用量记录吗？\n\n此操作会清除当前统计数据（后台会在清空前自动保留一份数据库备份）。")) {
+          return;
+        }
+        clearBtn.disabled = true;
         apiFetch("/api/studio/usage/clear", { method: "POST", body: {} })
           .then(function (doc) {
+            clearBtn.disabled = false;
             usageState.requestId++;
             if ($("usage-filter-account")) $("usage-filter-account").value = "";
             renderUsageOverview(doc);
             showToast("已清空本地用量记录");
           })
-          .catch(function () { showToast("清空失败", true); });
+          .catch(function () {
+            clearBtn.disabled = false;
+            showToast("清空失败", true);
+          });
       });
     }
     var ccChk = $("chk-usage-cc-sync");
