@@ -26,6 +26,7 @@ from cosmos_mcp.core.dot_account_pool import (
     upsert_account,
 )
 from cosmos_mcp.core.dot_account_pool import _snap_firefox_common_dir as _real_snap_firefox_common_dir
+from cosmos_mcp.core.dot_account_pool import _ensure_linux_gui_env as _real_ensure_linux_gui_env
 
 
 @pytest.fixture(autouse=True)
@@ -39,6 +40,8 @@ def _host_independent_launch():
     mp.setattr(dap, "_running_in_vm", lambda: False)
     mp.setattr(dap, "_debug_port_in_use", lambda port: False)
     mp.setattr(dap, "_AUTO_MINIMIZE_WAIT_SECONDS", 0.0)
+    mp.setattr(dap, "_LAUNCH_EARLY_EXIT_SECONDS", 0.0)
+    mp.setattr(dap, "_ensure_linux_gui_env", lambda: {})
     mp.setattr(bb, "get_builtin_executable", lambda state_dir=None: None)
     with dap._WINDOW_STATES_LOCK:
         dap._WINDOW_STATES.clear()
@@ -1895,3 +1898,117 @@ def test_r8_detected_dot_url_versions_snapshot_and_rejects_late_scan(tmp_path: P
         saved = json.loads((tmp_path / "dot_account_pool.json").read_text(encoding="utf-8"))["accounts"][0]
         assert saved["priority"] == 2 and saved["dot_url"] == ""
         assert saved["cred_version"] == cleared["cred_version"] + 1
+
+
+_GUI_KEYS = ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP")
+
+
+def _clear_gui_env(mp: pytest.MonkeyPatch) -> None:
+    for key in _GUI_KEYS:
+        mp.setenv(key, "")  # recorded so undo removes keys the code adds later
+        mp.delenv(key)
+
+
+def test_ensure_linux_gui_env_borrows_systemd_session_vars(_host_independent_launch) -> None:
+    """Service started before the desktop session: display vars come from the user manager."""
+    import os
+
+    from cosmos_mcp.core import dot_account_pool as dap
+
+    mp = _host_independent_launch
+    _clear_gui_env(mp)
+    mp.setenv("XAUTHORITY", "/keep/existing")
+    mp.setattr(dap, "sys", SimpleNamespace(platform="linux"))
+    mp.setattr(
+        dap,
+        "_read_systemd_user_gui_env",
+        lambda: {"DISPLAY": ":0", "WAYLAND_DISPLAY": "wayland-0", "XAUTHORITY": "/run/user/1000/xauth"},
+    )
+
+    added = _real_ensure_linux_gui_env()
+    assert added == {"DISPLAY": ":0", "WAYLAND_DISPLAY": "wayland-0"}
+    assert os.environ["DISPLAY"] == ":0"
+    assert os.environ["WAYLAND_DISPLAY"] == "wayland-0"
+    assert os.environ["XAUTHORITY"] == "/keep/existing"
+    # Already has a display now: nothing more to do.
+    assert _real_ensure_linux_gui_env() == {}
+
+
+def test_ensure_linux_gui_env_noop_off_linux_or_without_session(_host_independent_launch, tmp_path: Path) -> None:
+    import os
+
+    from cosmos_mcp.core import dot_account_pool as dap
+
+    mp = _host_independent_launch
+    _clear_gui_env(mp)
+    mp.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    mp.setattr(dap, "_read_systemd_user_gui_env", lambda: {"DISPLAY": ":0"})
+    mp.setattr(dap, "sys", SimpleNamespace(platform="darwin"))
+    assert _real_ensure_linux_gui_env() == {}
+    assert "DISPLAY" not in os.environ
+
+    mp.setattr(dap, "sys", SimpleNamespace(platform="linux"))
+    mp.setattr(dap, "_read_systemd_user_gui_env", lambda: {"XDG_SESSION_TYPE": "tty"})
+    assert _real_ensure_linux_gui_env() == {}
+    assert "XDG_SESSION_TYPE" not in os.environ
+
+
+def test_launch_passes_borrowed_display_env_to_browser(tmp_path: Path, _host_independent_launch) -> None:
+    from cosmos_mcp.core import dot_account_pool as dap
+
+    mp = _host_independent_launch
+    _clear_gui_env(mp)
+    mp.setattr(dap, "sys", SimpleNamespace(platform="linux"))
+    mp.setattr(dap, "_ensure_linux_gui_env", _real_ensure_linux_gui_env)
+    mp.setattr(dap, "_read_systemd_user_gui_env", lambda: {"WAYLAND_DISPLAY": "wayland-0", "XDG_SESSION_TYPE": "wayland"})
+    mp.setattr(dap, "_resolve_browser_executable", lambda c, b: "/usr/bin/firefox")
+    acc = upsert_account(tmp_path, {"label": "测试号", "browser": "firefox"})["account"]
+
+    seen: list[dict] = []
+
+    class _Proc:
+        pid = 4242
+
+        def poll(self):
+            return None
+
+    def _popen(argv, **kw):
+        seen.append(dict(kw["env"]))
+        return _Proc()
+
+    mp.setattr(dap.subprocess, "Popen", _popen)
+    res = launch_account_browser(tmp_path, acc["id"])
+    assert res["launched"] is True
+    assert seen and seen[0]["WAYLAND_DISPLAY"] == "wayland-0"
+    assert seen[0]["XDG_SESSION_TYPE"] == "wayland"
+
+
+def test_launch_reports_browser_that_exits_immediately(tmp_path: Path, _host_independent_launch) -> None:
+    """A browser that dies at once (e.g. no DISPLAY) must be an error, not a 'window opened'."""
+    from cosmos_mcp.core import dot_account_pool as dap
+
+    mp = _host_independent_launch
+    _clear_gui_env(mp)
+    mp.setattr(dap, "sys", SimpleNamespace(platform="linux"))
+    mp.setattr(dap, "_resolve_browser_executable", lambda c, b: "/usr/bin/firefox")
+    acc = upsert_account(tmp_path, {"label": "主号", "browser": "firefox"})["account"]
+
+    class _DeadProc:
+        pid = 5151
+
+        def poll(self):
+            return 1
+
+    mp.setattr(dap.subprocess, "Popen", lambda argv, **kw: _DeadProc())
+    with pytest.raises(ValueError) as exc:
+        launch_account_browser(tmp_path, acc["id"])
+    msg = str(exc.value)
+    assert "立刻退出" in msg and "退出码 1" in msg
+    assert "DISPLAY" in msg
+    assert not any(isinstance(p, _DeadProc) for p in dap._SPAWNED_PROCS)
+
+    # With a display present the hint falls back to the manual launch command.
+    mp.setenv("DISPLAY", ":0")
+    with pytest.raises(ValueError) as exc2:
+        launch_account_browser(tmp_path, acc["id"])
+    assert "启动命令" in str(exc2.value) and "-no-remote" in str(exc2.value)

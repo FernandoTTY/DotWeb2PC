@@ -3043,6 +3043,7 @@ def launch_account_browser(
         return missing_res
 
     argv = [executable, *spec["args"]]
+    _ensure_linux_gui_env()
     env = os.environ.copy()
     env.update(spec["env_overrides"])
     popen_kwargs: dict[str, Any] = {
@@ -3064,6 +3065,13 @@ def launch_account_browser(
     _reap_spawned_procs()
     proc = subprocess.Popen(argv, **popen_kwargs)
     _SPAWNED_PROCS.append(proc)
+    exit_code = _early_exit_code(proc, _LAUNCH_EARLY_EXIT_SECONDS)
+    if exit_code not in (None, 0):
+        _reap_spawned_procs()
+        raise ValueError(
+            f"「{account_snapshot['label']}」的浏览器启动后立刻退出（退出码 {exit_code}），窗口没有打开。"
+            + (_browser_exit_hint() or f"可在终端手动运行启动命令查看报错：{spec['command_preview']}")
+        )
 
     window_state = "normal"
     minimized = False
@@ -3147,6 +3155,100 @@ def _validate_stop_timeout(value: Any) -> float:
 
 _PROC_ROOT = Path("/proc")
 _SPAWNED_PROCS: list[Any] = []
+
+# Seconds to watch a freshly spawned browser for an immediate crash (e.g. no display).
+_LAUNCH_EARLY_EXIT_SECONDS = 1.5
+_GUI_SESSION_ENV_KEYS = ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP")
+_GUI_ENV_VALUE_RE = re.compile(r"^[A-Za-z0-9_./:@+,-]{1,256}$")
+_GUI_ENV_LOCK = threading.Lock()
+
+
+def _has_gui_display(env: Any) -> bool:
+    return bool(str(env.get("DISPLAY") or "").strip() or str(env.get("WAYLAND_DISPLAY") or "").strip())
+
+
+def _read_systemd_user_gui_env() -> dict[str, str]:
+    """Display variables the desktop session exported to the systemd user manager."""
+    systemctl = shutil.which("systemctl")
+    if not systemctl:
+        return {}
+    try:
+        proc = subprocess.run(
+            [systemctl, "--user", "show-environment"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=3,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    if proc.returncode != 0 or not proc.stdout:
+        return {}
+    found: dict[str, str] = {}
+    for line in proc.stdout.splitlines():
+        key, sep, value = line.partition("=")
+        if sep and key in _GUI_SESSION_ENV_KEYS and _GUI_ENV_VALUE_RE.match(value):
+            found[key] = value
+    return found
+
+
+def _ensure_linux_gui_env() -> dict[str, str]:
+    """Borrow the desktop session's display variables when this process started without them.
+
+    A systemd user service enabled under ``default.target`` can start a moment before
+    the desktop session exports DISPLAY / WAYLAND_DISPLAY to the user manager (seen with
+    GNOME auto-login). Browsers spawned from such a process exit at once with
+    "no DISPLAY environment variable specified". Only missing keys are filled; values the
+    process already has are never overridden. Returns the keys that were added.
+    """
+    if not sys.platform.startswith("linux") or _has_gui_display(os.environ):
+        return {}
+    with _GUI_ENV_LOCK:
+        if _has_gui_display(os.environ):
+            return {}
+        found = _read_systemd_user_gui_env()
+        if not _has_gui_display(found):
+            runtime_dir = os.environ.get("XDG_RUNTIME_DIR", "").strip()
+            if runtime_dir and Path(runtime_dir, "wayland-0").is_socket():
+                found = {"WAYLAND_DISPLAY": "wayland-0"}
+            else:
+                return {}
+        added: dict[str, str] = {}
+        for key, value in found.items():
+            if not os.environ.get(key, "").strip():
+                os.environ[key] = value
+                added[key] = value
+        return added
+
+
+def _early_exit_code(proc: Any, timeout: float) -> int | None:
+    """Exit code if the spawned browser died within ``timeout`` seconds, else None."""
+    poll_fn = getattr(proc, "poll", None)
+    if not callable(poll_fn):
+        return None
+    deadline = time.monotonic() + max(0.0, float(timeout))
+    while True:
+        try:
+            code = poll_fn()
+        except OSError:
+            return None
+        if code is not None:
+            return code if isinstance(code, int) else None
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return None
+        time.sleep(min(0.1, left))
+
+
+def _browser_exit_hint() -> str:
+    if sys.platform.startswith("linux") and not _has_gui_display(os.environ):
+        return (
+            "本服务进程拿不到桌面显示环境（DISPLAY / WAYLAND_DISPLAY），"
+            "通常是开机时服务比桌面会话先启动；登录桌面后重启一次服务即可。"
+        )
+    return ""
 
 _BROWSER_PROCESS_NAMES: dict[str, frozenset[str]] = {
     "firefox": frozenset(
@@ -4291,6 +4393,7 @@ def _apply_window_state(
     proc: Any = None,
 ) -> dict[str, Any]:
     """Attempt to set window state via WebDriver BiDi first, then OS fallback."""
+    _ensure_linux_gui_env()
     browser = str(account.get("browser") or "").strip().lower()
     raw_port = account.get("debug_port")
     port: int | None = None
@@ -5855,6 +5958,7 @@ def extract_account_api_token_via_browser(
                         _seed_firefox_profile(profile_path)
 
                 argv = [executable, *spec["args"]]
+                _ensure_linux_gui_env()
                 env = os.environ.copy()
                 env.update(spec["env_overrides"])
                 popen_kwargs: dict[str, Any] = {
@@ -5880,6 +5984,13 @@ def extract_account_api_token_via_browser(
                                     proc_pgid = resolved_pgid
                 wait_budget = max(1.0, min(20.0, deadline - time.monotonic()))
                 if not _wait_for_debug_port(target_port, wait_budget, proc=proc):
+                    exited_code = _early_exit_code(proc, 0.0)
+                    if exited_code is not None:
+                        return _fail(
+                            "BROWSER_EXITED",
+                            f"隐藏浏览器启动后立刻退出（退出码 {exited_code}）。" + _browser_exit_hint(),
+                            set_backoff=True,
+                        )
                     return _fail(
                         "BROWSER_TIMEOUT",
                         "隐藏浏览器启动超时，未能建立调试连接。",
