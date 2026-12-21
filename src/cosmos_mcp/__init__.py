@@ -1,3 +1,3 @@
 """Cosmos MCP: Local Execution Engine & Cross-Model Capability Hub."""
 
-__version__ = "1.0.4"
+__version__ = "1.0.5"
