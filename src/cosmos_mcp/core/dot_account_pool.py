@@ -15,6 +15,7 @@ import base64
 import contextlib
 from collections.abc import Iterator
 import copy
+import functools
 from datetime import datetime, timedelta, timezone
 import json
 import math
@@ -32,6 +33,7 @@ import sys
 import threading
 import time
 from typing import Any
+from urllib.parse import urlsplit
 import uuid
 
 from cosmos_mcp.core.config import resolve_state_root
@@ -1590,6 +1592,7 @@ def _default_state() -> dict[str, Any]:
             "keep_only_active_running": True,
             "auto_refresh_tokens": _DEFAULT_AUTO_REFRESH_TOKENS,
             "token_refresh_lead_minutes": _DEFAULT_TOKEN_REFRESH_LEAD_MINUTES,
+            "flaresolverr_url": "",
         },
         "accounts": [],
     }
@@ -1669,6 +1672,35 @@ def _validate_token_refresh_lead_minutes(value: Any) -> int:
             f"令牌提前续期分钟数超出范围，请填写 {_MIN_TOKEN_REFRESH_LEAD_MINUTES}-{_MAX_TOKEN_REFRESH_LEAD_MINUTES} 分钟。"
         )
     return minutes
+
+
+def _validate_flaresolverr_url(value: Any) -> str:
+    """Empty (off) or the http(s) base URL of a FlareSolverr-compatible solver."""
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise ValueError("FlareSolverr 地址必须是字符串。")
+    raw = value.strip().rstrip("/")
+    if not raw:
+        return ""
+    parts = urlsplit(raw)
+    if (
+        len(raw) > 256
+        or parts.scheme not in ("http", "https")
+        or not parts.hostname
+        or parts.username
+        or parts.password
+        or parts.query
+        or parts.fragment
+    ):
+        raise ValueError("FlareSolverr 地址格式无效，请填写如 http://127.0.0.1:8191 的地址，留空表示不用。")
+    return raw
+
+
+def _cookie_refresher(state: dict[str, Any]) -> Any:
+    """Cookie-based session refresh, routed through the configured FlareSolverr on Cloudflare blocks."""
+    solver_url = str((state.get("settings") or {}).get("flaresolverr_url") or "")
+    return functools.partial(refresh_session_token, solver_url=solver_url) if solver_url else refresh_session_token
 
 
 def _validate_status(value: Any) -> str:
@@ -1869,6 +1901,9 @@ def _load_state_unlocked(path: Path) -> tuple[dict[str, Any], bool]:
                 )
             except ValueError:
                 pass
+        if "flaresolverr_url" in raw_settings:
+            with contextlib.suppress(ValueError):
+                state["settings"]["flaresolverr_url"] = _validate_flaresolverr_url(raw_settings["flaresolverr_url"])
 
     raw_accounts = raw.get("accounts")
     if isinstance(raw_accounts, list):
@@ -2165,6 +2200,7 @@ def update_pool_settings(
         "keep_only_active_running",
         "auto_refresh_tokens",
         "token_refresh_lead_minutes",
+        "flaresolverr_url",
     }
     unknown = set(payload.keys()) - allowed
     if unknown:
@@ -2202,6 +2238,8 @@ def update_pool_settings(
             state["settings"]["token_refresh_lead_minutes"] = _validate_token_refresh_lead_minutes(
                 payload["token_refresh_lead_minutes"]
             )
+        if "flaresolverr_url" in payload:
+            state["settings"]["flaresolverr_url"] = _validate_flaresolverr_url(payload["flaresolverr_url"])
         _save_state_unlocked(path, state)
         snapshot = copy.deepcopy(state)
     return _build_status_response(snapshot, state_dir=state_dir)
@@ -4667,7 +4705,7 @@ def set_account_credentials(
 
     warnings: list[str] = []
     if cookies and not access_token and not skip_probe:
-        do_refresh = refresh_fn if callable(refresh_fn) else refresh_session_token
+        do_refresh = refresh_fn if callable(refresh_fn) else _cookie_refresher(state)
         try:
             refreshed = do_refresh(cookies)
             if isinstance(refreshed, dict):
@@ -4816,7 +4854,7 @@ def verify_account_api(
         }
 
     do_list_dots = list_dots_fn if callable(list_dots_fn) else list_dots
-    do_refresh = refresh_fn if callable(refresh_fn) else refresh_session_token
+    do_refresh = refresh_fn if callable(refresh_fn) else _cookie_refresher(state)
 
     def _do_cookie_refresh() -> None:
         nonlocal access_token, cookies, chatgpt_account_id, email, expires_at, snap_cred_version
@@ -5046,7 +5084,7 @@ def refresh_account_api_token(
         cookie_err: Exception | None = None
         refreshed: Any = None
         if cookies:
-            do_refresh = refresh_fn if callable(refresh_fn) else refresh_session_token
+            do_refresh = refresh_fn if callable(refresh_fn) else _cookie_refresher(state)
             old_iat = None
             old_tok = str(cred.get("access_token") or "").strip()
             if old_tok:
@@ -5851,6 +5889,7 @@ def extract_account_api_token_via_browser(
         acc_snapshot = copy.deepcopy(existing)
         snap_slot_uid = str(existing.get("slot_uid") or "").strip()
         snap_cred_version = int(existing.get("cred_version") or 0)
+        solver_url = str(state["settings"].get("flaresolverr_url") or "")
         _checked_vault_key(state_dir, state, existing)
 
     def _fail(
@@ -6031,6 +6070,33 @@ def extract_account_api_token_via_browser(
                     cleanup_uncertain = True
                     _mark_browser_cleanup_uncertain(state_dir, profile_dir)
 
+    if extract_res.get("error_code") == "CLOUDFLARE_CHALLENGE" and solver_url:
+        # Retry with the profile's current cookies through FlareSolverr instead of a visible challenge.
+        vault_cookies = ""
+        with contextlib.suppress(Exception):
+            vault_cookies = str(_unseal_account_credentials(state_dir, target_id).get("cookies") or "")
+        profile_cookies = (
+            _read_chatgpt_cookies_from_firefox_profile(profile_dir)
+            if extract_browser in ("firefox", "builtin")
+            else ""
+        )
+        try:
+            extract_res = {
+                "ok": True,
+                "parsed": refresh_session_token(
+                    merge_cookie_headers(vault_cookies, profile_cookies, replace_session_family=True),
+                    force_refresh=True,
+                    failed_token_iat=prev_iat,
+                    solver_url=solver_url,
+                ),
+            }
+        except DotApiError as exc:
+            extract_res = {
+                "ok": False,
+                "error_code": "CLOUDFLARE_CHALLENGE",
+                "error": f"浏览器遇到 Cloudflare 验证，改用 FlareSolverr 也未成功：{exc}",
+            }
+
     if not extract_res.get("ok"):
         return _fail(
             str(extract_res.get("error_code") or "EXTRACTION_FAILED"),
@@ -6076,14 +6142,13 @@ def extract_account_api_token_via_browser(
                     picked.get("dot_id") or "", field_label="dot_id", max_len=128
                 )
     except DotApiError as exc:
-        if exc.code in ("AUTH_EXPIRED", "CF_CHALLENGE") or exc.status in (401, 403):
-            err_code = "CLOUDFLARE_CHALLENGE" if (exc.code == "CF_CHALLENGE" or exc.status == 403) else "SESSION_LOGGED_OUT"
-            err_msg = (
-                "提取的 Token 连通校验触发 Cloudflare 拦截，请检查网络或重新登录。"
-                if err_code == "CLOUDFLARE_CHALLENGE"
-                else "提取的 Access Token 校验未通过（401），登录态可能已失效，请重新登录该账号。"
+        # Only a 401 proves the fresh token bad; a Cloudflare block on this probe only skips room discovery.
+        if exc.code == "AUTH_EXPIRED" or exc.status == 401:
+            return _fail(
+                "SESSION_LOGGED_OUT",
+                "提取的 Access Token 校验未通过（401），登录态可能已失效，请重新登录该账号。",
+                set_backoff=True,
             )
-            return _fail(err_code, err_msg, set_backoff=True)
     except Exception:
         pass
 

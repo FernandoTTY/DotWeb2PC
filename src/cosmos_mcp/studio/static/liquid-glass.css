@@ -1075,6 +1075,11 @@ body .dot-pool-cooldown-input {
   box-sizing: border-box;
 }
 
+body .dot-pool-solver-input {
+  width: 172px;
+  text-align: left;
+}
+
 body .dot-pool-cooldown-save {
   height: 26px;
   min-height: 26px;

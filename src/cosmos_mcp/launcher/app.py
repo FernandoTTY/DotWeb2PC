@@ -1983,11 +1983,17 @@ def create_standalone_app(
                     try:
                         res = await asyncio.to_thread(_run_once)
                         if isinstance(res, dict) and (res.get("refreshed") or res.get("failed")):
+                            failed = res.get("failed") or ()
                             lgr.info(
-                                "Dot token auto-refresh cycle finished (checked=%s, refreshed=%s, failed=%s)",
+                                "Dot token auto-refresh cycle finished (checked=%s, refreshed=%s, failed=%s%s)",
                                 res.get("checked", 0),
                                 len(res.get("refreshed") or ()),
-                                len(res.get("failed") or ()),
+                                len(failed),
+                                "".join(
+                                    f" {f.get('account_id')}:{f.get('error_code')}"
+                                    for f in failed
+                                    if isinstance(f, dict)
+                                ),
                             )
                     except asyncio.CancelledError:
                         raise

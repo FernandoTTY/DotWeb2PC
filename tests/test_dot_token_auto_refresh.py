@@ -1452,3 +1452,165 @@ def test_auto_refresh_scheme_c_keepalive_prefers_http_cookies_and_falls_back_on_
     assert summary_fb["refreshed"] == [acc_id]
     assert browser_calls == [acc_id]
 
+
+
+# ------------------------------------------------------------------ FlareSolverr fallback
+
+
+class _FakeSolverResp:
+    def __init__(self, payload: dict[str, Any]) -> None:
+        self._raw = json.dumps(payload).encode("utf-8")
+
+    def read(self) -> bytes:
+        return self._raw
+
+    def __enter__(self) -> "_FakeSolverResp":
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        return None
+
+
+def test_refresh_session_token_routes_cloudflare_block_through_flaresolverr(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from cosmos_mcp.core import dot_api_client as api
+
+    tok = _make_jwt({"exp": _future_exp(48), "email": "fs@example.com"})
+
+    def _blocked(url: str, **kw: Any):
+        raise DotApiError("HTTP 403 <html>Just a moment</html>", code="CF_CHALLENGE", status=403)
+
+    monkeypatch.setattr(api, "_http_json_request_with_headers", _blocked)
+
+    # Without a solver the Cloudflare error surfaces unchanged.
+    with pytest.raises(DotApiError) as no_solver:
+        api.refresh_session_token("__Secure-next-auth.session-token=s0", force_refresh=True)
+    assert no_solver.value.code == "CF_CHALLENGE"
+
+    sent: list[tuple[str, dict[str, Any]]] = []
+    body = json.dumps({"accessToken": tok, "user": {"email": "fs@example.com"}}).replace('"', "&quot;")
+
+    def _fake_urlopen(req: Any, timeout: float = 0.0, **kw: Any) -> _FakeSolverResp:
+        sent.append((req.full_url, json.loads(req.data.decode("utf-8"))))
+        return _FakeSolverResp(
+            {
+                "status": "ok",
+                "solution": {
+                    "status": 200,
+                    "response": f"<html><body><pre>{body}</pre></body></html>",
+                    "cookies": [
+                        {"name": "__Secure-next-auth.session-token", "value": "rotated"},
+                        {"name": "cf_clearance", "value": "chrome-only"},
+                    ],
+                },
+            }
+        )
+
+    monkeypatch.setattr(api._SOLVER_OPENER, "open", _fake_urlopen)
+    res = api.refresh_session_token(
+        "__Secure-next-auth.session-token=s0; __cf_bm=firefox-only; oai-did=d1",
+        force_refresh=True,
+        solver_url="http://127.0.0.1:8191/",
+    )
+    assert res["access_token"] == tok
+    assert res["email"] == "fs@example.com"
+    assert "__Secure-next-auth.session-token=rotated" in res["cookies"]
+    assert "oai-did=d1" in res["cookies"]
+    assert "cf_clearance" not in res["cookies"]  # the solver browser's Cloudflare cookies stay out
+
+    url, payload = sent[0]
+    assert url == "http://127.0.0.1:8191/v1"
+    assert payload["cmd"] == "request.get"
+    assert payload["url"].startswith(api.SESSION_URL + "?refresh=true")
+    assert {c["name"] for c in payload["cookies"]} == {"__Secure-next-auth.session-token", "oai-did"}
+    assert all(c["secure"] is True and c["path"] == "/" for c in payload["cookies"])
+
+    # A solver that cannot pass the challenge reports CF_CHALLENGE, not a logged-out session.
+    monkeypatch.setattr(
+        api._SOLVER_OPENER,
+        "open",
+        lambda req, timeout=0.0, **kw: _FakeSolverResp({"status": "error", "message": "Challenge timeout"}),
+    )
+    with pytest.raises(DotApiError) as solver_failed:
+        api.refresh_session_token("a=b", solver_url="http://127.0.0.1:8191")
+    assert solver_failed.value.code == "CF_CHALLENGE"
+
+
+def test_flaresolverr_url_setting_validation_and_refresher(tmp_path: Path) -> None:
+    state_dir = tmp_path / "state"
+    assert pool.get_pool_status(state_dir)["settings"]["flaresolverr_url"] == ""
+
+    res = pool.update_pool_settings(state_dir, {"flaresolverr_url": " http://127.0.0.1:8191/ "})
+    assert res["settings"]["flaresolverr_url"] == "http://127.0.0.1:8191"
+    for bad in ("ftp://host", "127.0.0.1:8191", "http://u:p@host:8191", "http://host/v1?x=1", 8191):
+        with pytest.raises(ValueError):
+            pool.update_pool_settings(state_dir, {"flaresolverr_url": bad})
+    assert pool.get_pool_status(state_dir)["settings"]["flaresolverr_url"] == "http://127.0.0.1:8191"
+
+    refresher = pool._cookie_refresher({"settings": {"flaresolverr_url": "http://127.0.0.1:8191"}})
+    assert refresher.keywords == {"solver_url": "http://127.0.0.1:8191"}
+    assert pool._cookie_refresher({"settings": {"flaresolverr_url": ""}}) is pool.refresh_session_token
+
+    assert pool.update_pool_settings(state_dir, {"flaresolverr_url": ""})["settings"]["flaresolverr_url"] == ""
+
+
+def test_browser_cloudflare_challenge_retries_through_flaresolverr_and_tolerates_cf_probe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state_dir = tmp_path / "state"
+    acc = pool.upsert_account(
+        state_dir, {"label": "FS Slot", "browser": "api", "auth_browser": "builtin", "room_id": "room_fs"}
+    )["account"]
+    _create_logged_in_profile(Path(acc["profile_dir"]))
+
+    monkeypatch.setattr(pool, "_resolve_browser_executable", lambda cands, b: "/usr/bin/fake-firefox-esr")
+    monkeypatch.setattr(pool, "_pick_free_loopback_port", lambda: 45401)
+    monkeypatch.setattr(pool, "_wait_for_debug_port", lambda port, timeout, proc=None: True)
+    monkeypatch.setattr(pool, "_apply_window_state", lambda a, s, **kw: {"ok": True})
+    monkeypatch.setattr(pool.subprocess, "Popen", lambda argv, **kw: _FakeProc(pid=46001))
+    monkeypatch.setattr(
+        pool,
+        "_bidi_extract_chatgpt_session",
+        lambda port, **kw: {"ok": False, "error_code": "CLOUDFLARE_CHALLENGE", "error": "CF"},
+    )
+    monkeypatch.setattr(
+        pool, "_read_chatgpt_cookies_from_firefox_profile", lambda d: "__Secure-next-auth.session-token=prof"
+    )
+    tok = _make_jwt({"exp": _future_exp(48), "email": "fs@example.com"})
+    solver_calls: list[dict[str, Any]] = []
+
+    def _fake_refresh(cookies: str, **kw: Any) -> dict[str, Any]:
+        solver_calls.append({"cookies": cookies, **kw})
+        return {
+            "access_token": tok,
+            "cookies": cookies + "; oai-did=from-solver",
+            "email": "fs@example.com",
+            "expires_at": datetime.fromtimestamp(_future_exp(48), tz=timezone.utc).isoformat(),
+        }
+
+    monkeypatch.setattr(pool, "refresh_session_token", _fake_refresh)
+
+    # Without a configured solver the challenge is reported as before.
+    res_plain = pool.extract_account_api_token_via_browser(state_dir, acc["id"])
+    assert res_plain["error_code"] == "CLOUDFLARE_CHALLENGE"
+    assert solver_calls == []
+
+    # With a solver, the profile cookies go through FlareSolverr; a Cloudflare 403 on the
+    # list_dots probe no longer throws the fresh token away.
+    pool.update_pool_settings(state_dir, {"flaresolverr_url": "http://127.0.0.1:8191"})
+    monkeypatch.setattr(
+        pool,
+        "list_dots",
+        lambda token, acct_id=None, **kw: (_ for _ in ()).throw(
+            DotApiError("CF 403", code="CF_CHALLENGE", status=403)
+        ),
+    )
+    res = pool.extract_account_api_token_via_browser(state_dir, acc["id"])
+    assert res["ok"] is True, res
+    assert solver_calls[-1]["solver_url"] == "http://127.0.0.1:8191"
+    assert solver_calls[-1]["force_refresh"] is True
+    assert "session-token=prof" in solver_calls[-1]["cookies"]
+    auth = pool.get_account_runtime_auth(state_dir, acc["id"])
+    assert auth["access_token"] == tok
+    assert "oai-did=from-solver" in auth["cookies"]

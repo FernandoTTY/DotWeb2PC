@@ -8,13 +8,14 @@ from __future__ import annotations
 import base64
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
+import html
 import json
 import re
 import ssl
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
-from urllib.request import Request, urlopen
+from urllib.request import ProxyHandler, Request, build_opener, urlopen
 import uuid
 
 BASE_ORIGIN = "https://chatgpt.com"
@@ -676,17 +677,99 @@ def _http_json_request(
     return status, data
 
 
+_CF_COOKIE_RE = re.compile(r"^(?:__cf|_cf|cf_)", re.IGNORECASE)
+_PRE_BODY_RE = re.compile(r"<pre[^>]*>(.*?)</pre>", re.IGNORECASE | re.DOTALL)
+_SOLVER_MIN_TIMEOUT = 60.0
+# The solver is a local / LAN service: never send it through http(s)_proxy.
+_SOLVER_OPENER = build_opener(ProxyHandler({}))
+
+
+def _flaresolverr_get(
+    solver_url: str,
+    url: str,
+    cookie_header: str,
+    timeout: float,
+) -> tuple[int, Any, str]:
+    """GET ``url`` through a FlareSolverr-compatible solver (``POST <solver>/v1``).
+
+    Returns (http status, parsed JSON body or None, cookie header merged with the
+    solver browser's cookies). Cloudflare cookies are left out both ways: they
+    are bound to the browser that earned them.
+    """
+    endpoint = solver_url.rstrip("/")
+    if not endpoint.endswith("/v1"):
+        endpoint += "/v1"
+    budget = max(_SOLVER_MIN_TIMEOUT, float(timeout))
+    payload = {
+        "cmd": "request.get",
+        "url": url,
+        "maxTimeout": int(budget * 1000),
+        "cookies": [
+            {"name": k, "value": v, "path": "/", "secure": True}
+            for k, v in _parse_cookie_header_map(cookie_header).items()
+            if not _CF_COOKIE_RE.match(k)
+        ],
+    }
+    req = Request(
+        endpoint,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with _SOLVER_OPENER.open(req, timeout=budget + 15.0) as resp:
+            reply = json.loads(resp.read().decode("utf-8", errors="replace"))
+    except HTTPError as exc:  # FlareSolverr answers failures with HTTP 500 + JSON
+        try:
+            reply = json.loads(exc.read().decode("utf-8", errors="replace"))
+        except Exception:
+            reply = {"message": f"HTTP {exc.code}"}
+    except (URLError, TimeoutError, OSError, ValueError) as exc:
+        raise DotApiError(f"FlareSolverr at {endpoint} unreachable: {exc}", code="SOLVER_ERROR") from None
+    if not isinstance(reply, dict) or reply.get("status") != "ok":
+        msg = reply.get("message") if isinstance(reply, dict) else reply
+        raise DotApiError(f"FlareSolverr could not pass Cloudflare: {msg}", code="CF_CHALLENGE", status=403)
+
+    solution = reply.get("solution") if isinstance(reply.get("solution"), dict) else {}
+    page = str(solution.get("response") or "")
+    match = _PRE_BODY_RE.search(page)  # browsers render JSON responses inside <pre>
+    text = (html.unescape(match.group(1)) if match else page).strip()
+    data: Any = None
+    if text.startswith("{"):
+        try:
+            data = json.loads(text)
+        except ValueError:
+            data = None
+    solver_cookies = [
+        c for c in (solution.get("cookies") or [])
+        if isinstance(c, dict) and not _CF_COOKIE_RE.match(str(c.get("name") or ""))
+    ]
+    merged = merge_cookie_headers(
+        cookie_header, _cookies_list_to_header(solver_cookies), replace_session_family=True
+    )
+    try:
+        status = int(solution.get("status") or 0)
+    except (TypeError, ValueError):
+        status = 0
+    if data is None and status == 403:
+        raise DotApiError(f"FlareSolverr got HTTP {status} from {url}", code="CF_CHALLENGE", status=status)
+    return status, data, merged
+
+
 def refresh_session_token(
     cookies: str,
     timeout: float = 15.0,
     *,
     force_refresh: bool = False,
     failed_token_iat: int | float | None = None,
+    solver_url: str = "",
 ) -> dict[str, Any]:
     """Refresh ChatGPT access_token by GETting /api/auth/session with Cookies.
 
     Captures Set-Cookie response headers and returns merged rotated cookies so
-    sliding NextAuth session tokens stay persisted across refreshes.
+    sliding NextAuth session tokens stay persisted across refreshes. When the
+    direct request is blocked by Cloudflare (HTTP 403) and ``solver_url``
+    names a FlareSolverr-compatible service, the session is fetched through it.
     """
     cookie_header = _normalize_cookie_string(cookies)
     if not cookie_header:
@@ -695,41 +778,41 @@ def refresh_session_token(
             code="AUTH_EXPIRED",
             status=401,
         )
-    headers = {
-        "Cookie": cookie_header,
-        "User-Agent": DEFAULT_USER_AGENT,
-        "Accept": "application/json",
-        "Cache-Control": "no-cache",
-        "oai-language": "en-US",
-    }
     target_url = f"{SESSION_URL}?refresh=true&reason=token_expired" if force_refresh else SESSION_URL
-    if force_refresh and isinstance(failed_token_iat, (int, float)) and not isinstance(failed_token_iat, bool):
-        headers["X-OpenAI-Failed-Access-Token-Iat"] = str(int(failed_token_iat))
 
-    status, data, set_cookies = _http_json_request_with_headers(
-        target_url,
-        method="GET",
-        headers=headers,
-        timeout=timeout,
-    )
-    updated_cookies = _merge_set_cookie_headers(cookie_header, set_cookies)
-
-    # If forced-refresh query returned 200 without accessToken, fall back once to plain SESSION_URL.
-    if force_refresh and (not isinstance(data, dict) or not str(data.get("accessToken") or "").strip()):
-        fb_headers = {
-            "Cookie": updated_cookies,
+    def _fetch(url: str, cookie_hdr: str, via_solver: bool) -> tuple[int, Any, str]:
+        if via_solver:
+            return _flaresolverr_get(solver_url, url, cookie_hdr, timeout)
+        headers = {
+            "Cookie": cookie_hdr,
             "User-Agent": DEFAULT_USER_AGENT,
             "Accept": "application/json",
             "Cache-Control": "no-cache",
             "oai-language": "en-US",
         }
-        status, data, fb_set_cookies = _http_json_request_with_headers(
-            SESSION_URL,
-            method="GET",
-            headers=fb_headers,
-            timeout=timeout,
+        if (
+            url != SESSION_URL
+            and isinstance(failed_token_iat, (int, float))
+            and not isinstance(failed_token_iat, bool)
+        ):
+            headers["X-OpenAI-Failed-Access-Token-Iat"] = str(int(failed_token_iat))
+        st, body, set_cookies = _http_json_request_with_headers(
+            url, method="GET", headers=headers, timeout=timeout
         )
-        updated_cookies = _merge_set_cookie_headers(updated_cookies, fb_set_cookies)
+        return st, body, _merge_set_cookie_headers(cookie_hdr, set_cookies)
+
+    via_solver = False
+    try:
+        status, data, updated_cookies = _fetch(target_url, cookie_header, via_solver)
+    except DotApiError as exc:
+        if not solver_url or exc.code != "CF_CHALLENGE":
+            raise
+        via_solver = True
+        status, data, updated_cookies = _fetch(target_url, cookie_header, via_solver)
+
+    # If forced-refresh query returned 200 without accessToken, fall back once to plain SESSION_URL.
+    if force_refresh and (not isinstance(data, dict) or not str(data.get("accessToken") or "").strip()):
+        status, data, updated_cookies = _fetch(SESSION_URL, updated_cookies, via_solver)
 
     if not isinstance(data, dict):
         raise DotApiError(

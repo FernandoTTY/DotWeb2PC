@@ -405,6 +405,20 @@
       { type: "button", className: "btn btn-ghost btn-sm dot-pool-cooldown-save", id: "dot-pool-save-settings-btn" },
       "保存"
     );
+    const solverInput = el("input", {
+      type: "text",
+      className: "dot-pool-cooldown-input dot-pool-solver-input",
+      id: "dot-pool-flaresolverr-url",
+      placeholder: "http://127.0.0.1:8191",
+      spellcheck: "false",
+      autocomplete: "off",
+      "aria-label": "FlareSolverr 地址",
+    });
+    const saveSolverBtn = el(
+      "button",
+      { type: "button", className: "btn btn-ghost btn-sm dot-pool-cooldown-save", id: "dot-pool-save-solver-btn" },
+      "保存"
+    );
     const restoreActiveBtn = el(
       "button",
       {
@@ -466,6 +480,16 @@
           el("span", { className: "dot-pool-cooldown-unit" }, "分"),
           saveSettingsBtn,
         ]),
+        el(
+          "div",
+          {
+            className: "dot-pool-cooldown-group",
+            title:
+              "续期被 Cloudflare 拦截时，交给这个 FlareSolverr（或兼容服务）在无头浏览器里取会话，不再弹出浏览器窗口。" +
+              "会把该账号的 Cookie 发给这个地址，只填你自己的服务；留空表示不用。",
+          },
+          [el("span", { className: "dot-pool-cooldown-label" }, "FlareSolverr"), solverInput, saveSolverBtn]
+        ),
       ]),
     ]);
 
@@ -1193,6 +1217,8 @@
         autoRefreshTokensInput,
         cooldownInput,
         saveSettingsBtn,
+        solverInput,
+        saveSolverBtn,
         formCredFileBtn,
         credPanelFileBtn,
       ].forEach(node => {
@@ -1851,6 +1877,9 @@
           : true;
       refreshLeadHint.textContent = formatLeadMinutes(settings.token_refresh_lead_minutes);
       cooldownInput.value = String(settings.default_cooldown_minutes || 300);
+      if (document.activeElement !== solverInput) {
+        solverInput.value = settings.flaresolverr_url || "";
+      }
 
       listEl.replaceChildren();
       if (accounts.length === 0) {
@@ -2869,6 +2898,14 @@
           const settings = (poolState && poolState.settings) || {};
           autoRefreshTokensInput.checked = settings.auto_refresh_tokens !== false;
         }
+      );
+    });
+
+    saveSolverBtn.addEventListener("click", () => {
+      const url = solverInput.value.trim();
+      runAction(
+        () => apiRequest("POST", "/settings", { flaresolverr_url: url }),
+        url ? "已保存 FlareSolverr 地址：" + url : "已关闭 FlareSolverr"
       );
     });
 
