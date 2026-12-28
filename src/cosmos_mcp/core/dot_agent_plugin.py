@@ -146,6 +146,7 @@ _LEGACY_GUIDE_SHA256: dict[str, frozenset[str]] = {
         "4d54a66ac30f2bfe5e9bfc34301e768a49b1e9748a88e8318a8f8d3b065cb80b",
         "d4f1e2e0df3ddd2272f33e22737dcb59189c87f69cd827e9a2faa077b6bda18c",
         "6af81053448239dcc02fcdbe3067e2dbff9e775426835c2cd9bfcba86a44d2f6",
+        "2c2f4a01ede5243428ed230e76022cb658200129c6fc8d1b0598d92c6c90626c",
     }),
     "codex": frozenset({
         "6a35334022917949b6d15d7f8e838900a5e0465d570fd95c67ccbb138a9fb6f6",
@@ -153,6 +154,7 @@ _LEGACY_GUIDE_SHA256: dict[str, frozenset[str]] = {
         "aae13dab0a2372d7287c84a6ba481da61bf71663403348895ca78718aaa6a4d4",
         "3f18dc2659fd6a6ab3d9212c7042c052dba787ac9a82c98dcd499132dd13790a",
         "19ae2ee99e026f088ef6b847858656aab205a8b4e8ade4e9490394468aeaeb31",
+        "b1a5779d759ab49fa759fa4343f725997056b5ae712cdbc2257224508abdd3d7",
     }),
 }
 _ALL_LEGACY_GUIDE_SHA256 = frozenset().union(*_LEGACY_GUIDE_SHA256.values())
@@ -205,6 +207,7 @@ _LEGACY_BUNDLED_SHA256: dict[str, frozenset[str]] = {
         "7446b272d67956099509ef84727cc567afa0bb7bf5445965f3296373ca3fe05d",
         "043e0a60623f2969932b922ae1fce528ebcfca664f566be94f5b791e2af6f10d",
         "260223bb54d44760a74386b9460b90ef005b149bf5ae8dc3f0a5b6ef72edb51f",
+        "451211ab37dada6d6e45132d695bb44444d1824aa4386937b615fdf2330b5bf8",
     }),
     "RELAY-CODEX.md": frozenset({
         "64d1f4ccc17be3a58dca9392e74b616b28fd774a2638cbd44039ef7c2a222c57",
@@ -212,12 +215,15 @@ _LEGACY_BUNDLED_SHA256: dict[str, frozenset[str]] = {
         "8e3f4e3db8626231a2ed698c696405ae244dfe889d24837c070593a404a10c78",
         "2b5735fa8bad928df1986f3ce84dcc31f2e1b16307ac24563145d05352f5c4ad",
         "cf451084fb74e534d8f524285f757f4b2c61b7948ca01095f471866618c8b8f1",
+        "79fc2b015f360e521f986441bc08a572947be3969ea355696f62f154f1502c99",
     }),
     "SKILL-CLAUDE.md": frozenset({
         "7bdae52ad89ce72de2a9b7d892df5de7cc744f0db4ffc5a3090199fe97bd2313",
+        "2efea4dedfbe8e8b778a828a12a11294bb2560725e39da35a9b5433ce18123d3",
     }),
     "SKILL-CODEX.md": frozenset({
         "b77ce00412e37027f284494d52c38a5bd6c1a7c617a7d98cf90487d5d3f36831",
+        "f81fac4e732fcb09c5f5dc0ad7d3539950c79f12a4e4320567718b168f8b2e2a",
     }),
     "BROWSER-ADAPTERS.md": frozenset({
         "11097852693d02584d1d27ce92e9fb575b616a5c222c5e3228fc9c4f3970509d",
