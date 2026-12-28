@@ -231,6 +231,31 @@ _LEGACY_BUNDLED_SHA256: dict[str, frozenset[str]] = {
         "986b95ca3341a540c0216520ae548347965b09817951dc627c715548dff37006",
     }),
 }
+_RELAY_TEMPLATES = ("RELAY-CLAUDE.md", "RELAY-CODEX.md")
+_INSTALL_NAME = "dot-astra"
+_MAX_INSTALLED_COPY_BYTES = 2 * 1024 * 1024
+_INSTALL_BACKUP_DIRNAME = "dot-install-backups"
+_INSTALL_BACKUP_KEEP = 10
+# SHA-256 of _installed_body() for every earlier released template that the
+# Agent deploy prompt copies into Claude Code / Codex. Whenever one of these
+# templates changes, add the digest of the old body here; otherwise installed
+# copies of that release are treated as hand-edited and left alone on sync.
+_LEGACY_INSTALLED_BODY_SHA256: dict[str, frozenset[str]] = {
+    "RELAY-CLAUDE.md": frozenset({
+        "15ba4ce5c06086c75699c42cd128a1503e3fa0807ca0ed80255deaec31c1bddd",
+        "1ea7f7be7dc49e5efad352551a32086ec441d6bf9fd8f4f66951f2c5d67c2b9f",
+        "ec6ec42024c65e7d6a26b5a40829675c20843332a58dfad987f844f465b7087d",
+    }),
+    "SKILL-CLAUDE.md": frozenset({
+        "cee2e0ba20f085eeae273d986ecab819f73eb068b15c31cfb468d1449be7bb70",
+        "852a4e3bc252d8dc5c8925fe0679420d4817db09ac53e73208a0aba80b75c5de",
+    }),
+    "SKILL-CODEX.md": frozenset({
+        "745365b750ff70b236587d32763fe75d9b9382654f9077ffb59d54630ddde0c7",
+        "3f527603848caad11d6530d7fdf80e48a720b7d2a8d05c19b9c7cacd498505c8",
+    }),
+}
+_FRONTMATTER_NAME_RE = re.compile(r"""^name[ \t]*:[ \t]*(["']?)([^"'#\r\n]*?)\1[ \t]*(?:#.*)?$""")
 _FEATURES = {
     "agent_instructions": ("Astra 工作守则", "在 MCP 初始化和工具提示中提供精简工作守则。"),
     "vps_tunnel_shim": ("VPS 隧道隔离", "内置 /studio 隔离补丁；关闭提示不影响安全隔离。"),
@@ -363,6 +388,12 @@ def _matches_bundled_or_legacy(
     guide_variants_bytes: list[bytes],
 ) -> tuple[bool, bool]:
     """Return (is_managed, is_current) for a single kit file's bytes."""
+    if name in _RELAY_TEMPLATES:
+        stripped = _strip_overlay_bytes(data)
+        if stripped != data:
+            # A merged RELAY-LOCAL block is the user's, not an edit of the
+            # template; _preserve_kit_relay_blocks keeps it before a sync.
+            return _matches_bundled_or_legacy(name, stripped, guide_variants_bytes)[0], False
     if name == "ASTRA-GUIDE.md":
         if data in guide_variants_bytes:
             return True, True
@@ -380,6 +411,16 @@ def _matches_bundled_or_legacy(
     if hashlib.sha256(data).hexdigest() in _LEGACY_BUNDLED_SHA256.get(name, ()):
         return True, False
     return False, False
+
+
+def _strip_overlay_bytes(data: bytes) -> bytes:
+    if LOCAL_OVERLAY_START.encode("utf-8") not in data:
+        return data
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data
+    return compose_with_local_overlay(_lf(text), "").encode("utf-8")
 
 
 def _kit_managed_state(root: Path) -> tuple[bool, bool]:
@@ -623,6 +664,7 @@ def get_dot_agent_plugin_status(state_dir: str | Path | None) -> dict:
         "kit_blocked": bool(blocked_files),
         "kit_blocked_files": blocked_files,
         "kit_recovery": _load_recovery_pending(root),
+        "installed_copies": get_installed_copies_status(root),
         "available_harnesses": list(_HARNESSES), "version": _VERSION,
         "features": features, "guide_preview": _guide(flags, harness),
         "bundled_files": [name for name in _FILES if (_BUNDLE / name).is_file()],
@@ -1642,13 +1684,23 @@ def update_dot_agent_plugin_config(state_dir: str | Path | None, payload: dict) 
         )
         sync = None
         if need_sync:
+            preserved = _preserve_kit_relay_blocks(root)
             sync = sync_bundled_kit(
                 root,
                 harness=config["harness"],
                 backup_unmanaged=is_manual_sync,
                 require_managed=not is_manual_sync,
             )
+            sync.update({k: v for k, v in preserved.items() if v})
         did_sync = sync is not None and not sync.get("skipped")
+        installed_sync = None
+        if is_manual_sync:
+            # The copies Claude Code / Codex actually load live outside the kit.
+            try:
+                installed_sync = sync_installed_copies(root)
+            except (OSError, ValueError, UnicodeError, TimeoutError) as exc:
+                _LOGGER.warning("Could not refresh installed Dot Agent copies: %s", exc)
+                installed_sync = {"error": "已安装的传话/技能副本未能更新，请稍后再点「同步插件」。"}
         backup_suffix = (
             f"原守则已备份到：{sync['backup_dir']}。"
             if did_sync and sync.get("backup_dir")
@@ -1690,6 +1742,8 @@ def update_dot_agent_plugin_config(state_dir: str | Path | None, payload: dict) 
             raise
         if sync is not None:
             status["sync"] = sync
+        if installed_sync is not None:
+            status["installed_sync"] = installed_sync
         return status
 
 
@@ -1834,6 +1888,291 @@ def sync_relay_with_local_overlay(
     }
 
 
+def _lf(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _overlay_blocks(text: str) -> list[str]:
+    return [m.group(0).strip() for m in _LOCAL_OVERLAY_BLOCK_RE.finditer(_lf(text or ""))]
+
+
+def _block_inner(block: str) -> str:
+    return block[len(LOCAL_OVERLAY_START):-len(LOCAL_OVERLAY_END)].strip()
+
+
+def _normalized_overlay(text: str) -> str:
+    composed = compose_with_local_overlay("", _lf(text or ""))
+    return "\n".join(line.rstrip() for line in composed.split("\n")).strip()
+
+
+def _preserve_kit_relay_blocks(root: Path) -> dict[str, Any]:
+    """Keep personal blocks merged into the kit relay files before a sync rewrites them.
+
+    The old Codex deploy prompt merged RELAY-LOCAL into ``RELAY-CODEX.md``; a
+    sync puts the clean templates back (both relay files, whatever the
+    harness). If RELAY-LOCAL.md is missing, the first block becomes
+    RELAY-LOCAL.md (the Codex skill reads it on its own; an existing file is
+    never touched). Any block that differs from RELAY-LOCAL.md is kept by
+    backing up the whole old file to ``<state>/dot-install-backups/<UTC>/``.
+    """
+    local = root / RELAY_LOCAL_FILENAME
+    local_present = local.exists() or local.is_symlink()
+    local_norm = _normalized_overlay(_read_relay_local(root)) if local_present else None
+    created: str | None = None
+    at_risk: list[dict[str, Any]] = []
+    for name in ("RELAY-CODEX.md", "RELAY-CLAUDE.md"):
+        path = root / name
+        try:
+            st = path.lstat()
+            if not stat.S_ISREG(st.st_mode) or st.st_size > _MAX_INSTALLED_COPY_BYTES:
+                continue
+            raw = path.read_bytes()
+            blocks = [b for b in _overlay_blocks(raw.decode("utf-8")) if _block_inner(b)]
+        except (OSError, UnicodeError):
+            continue
+        for block in blocks:
+            if local_norm is None:
+                flags = (os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                         | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
+                try:
+                    fd = os.open(local, flags, 0o600)
+                except OSError:
+                    at_risk.append({"path": path, "raw": raw})
+                    break
+                with os.fdopen(fd, "wb") as fh:
+                    fh.write((_block_inner(block) + "\n").encode("utf-8"))
+                created, local_norm = str(local), _normalized_overlay(block)
+                continue
+            if _normalized_overlay(block) != local_norm:
+                at_risk.append({"path": path, "raw": raw})
+                break
+    backup = _write_install_backup(root, at_risk) if at_risk else None
+    return {"relay_local_created": created, "relay_block_backup": str(backup) if backup else None}
+
+
+def _installed_body(text: str) -> str:
+    """Template body of an installed copy: no frontmatter, no personal block, normalized."""
+    parsed = _split_yaml_frontmatter(text)
+    body = parsed[3] if parsed is not None else text.lstrip("\ufeff")
+    body = _LOCAL_OVERLAY_BLOCK_RE.sub("\n\n", _lf(body))
+    return "\n".join(line.rstrip() for line in body.split("\n")).strip("\n")
+
+
+def _installed_body_digest(text: str) -> str:
+    return hashlib.sha256(_installed_body(text).encode("utf-8")).hexdigest()
+
+
+def _frontmatter_name(text: str) -> str | None:
+    parsed = _split_yaml_frontmatter(text)
+    if parsed is None:
+        return None
+    for raw_line in parsed[1]:
+        match = _FRONTMATTER_NAME_RE.match(raw_line.rstrip("\r\n"))
+        if match:
+            return match.group(2).strip()
+    return None
+
+
+def _display_path(path: Path) -> str:
+    try:
+        return "~/" + path.relative_to(Path.home()).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def _installed_copy_candidates() -> list[tuple[str, Path]]:
+    """(template, path) of every Claude Code / Codex copy the deploy prompt may have installed."""
+    from cosmos_mcp.core import claude_models
+
+    found: list[tuple[str, Path]] = [
+        ("RELAY-CLAUDE.md", path) for path in claude_models.installed_relay_agent_paths()
+    ]
+    roots = claude_models.known_project_roots()
+    skill_bases = [("SKILL-CLAUDE.md", Path.home() / ".claude"), ("SKILL-CODEX.md", claude_models.codex_home())]
+    skill_bases += [("SKILL-CLAUDE.md", root / ".claude") for root in roots]
+    skill_bases += [("SKILL-CODEX.md", root / ".agents") for root in roots]
+    for template, base in skill_bases:
+        candidate = base / "skills" / _INSTALL_NAME / "SKILL.md"
+        try:
+            if stat.S_ISREG(candidate.lstat().st_mode):
+                found.append((template, candidate))
+        except OSError:
+            continue
+    unique: dict[str, tuple[str, Path]] = {}
+    for template, path in found:
+        try:
+            key = str(path.resolve())
+        except OSError:
+            key = str(path)
+        unique.setdefault(key, (template, path))
+    return list(unique.values())
+
+
+def _read_relay_local(root: Path) -> str:
+    local = root / RELAY_LOCAL_FILENAME
+    try:
+        st = local.lstat()
+        if not stat.S_ISREG(st.st_mode) or st.st_size > _MAX_INSTALLED_COPY_BYTES:
+            return ""
+        return local.read_bytes().decode("utf-8")
+    except (OSError, UnicodeError):
+        return ""
+
+
+def _render_installed_copy(template_text: str, current_text: str) -> str:
+    """New template body under the copy's own frontmatter and personal block.
+
+    The frontmatter (model, effort, description, tools, ...) is kept byte for
+    byte and the copy's own LOCAL-OVERLAY block is carried over unchanged. A
+    sync never pulls RELAY-LOCAL.md into a copy, so personal notes never land
+    in a file that did not already hold them (e.g. a teammate's project file).
+    """
+    current = _split_yaml_frontmatter(current_text)
+    template = _split_yaml_frontmatter(template_text)
+    if current is None:
+        raise ValueError("installed copy has no frontmatter")
+    bom, lines, closing, _, newline = current
+    head = f"{bom}---{newline}{''.join(lines)}{closing}"
+    body = template[3] if template is not None else template_text
+    blocks = _overlay_blocks(current_text)
+    return head + compose_with_local_overlay(body, blocks[0] if blocks else "")
+
+
+def _inspect_installed_copies() -> list[dict[str, Any]]:
+    templates: dict[str, str] = {}
+    items: list[dict[str, Any]] = []
+    for template_name, path in _installed_copy_candidates():
+        try:
+            st = path.lstat()
+            if not stat.S_ISREG(st.st_mode) or st.st_size > _MAX_INSTALLED_COPY_BYTES:
+                continue
+            raw = path.read_bytes()
+            text = raw.decode("utf-8")
+        except (OSError, UnicodeError):
+            items.append({"template": template_name, "path": path, "state": "unreadable"})
+            continue
+        if _frontmatter_name(text) != _INSTALL_NAME:
+            continue
+        if template_name not in templates:
+            templates[template_name] = (_BUNDLE / template_name).read_bytes().decode("utf-8")
+        template_text = templates[template_name]
+        digest = _installed_body_digest(text)
+        if ((digest != _installed_body_digest(template_text)
+                and digest not in _LEGACY_INSTALLED_BODY_SHA256.get(template_name, ()))
+                or len(_overlay_blocks(text)) > 1):
+            items.append({"template": template_name, "path": path, "state": "customized"})
+            continue
+        rendered = _render_installed_copy(template_text, text)
+        items.append({
+            "template": template_name, "path": path, "raw": raw, "rendered": rendered,
+            "state": "current" if rendered == text else "outdated",
+        })
+    return items
+
+
+def _summarize_installed(items: list[dict[str, Any]]) -> dict[str, Any]:
+    def paths(state: str) -> list[str]:
+        return [_display_path(item["path"]) for item in items if item["state"] == state]
+
+    return {
+        "current": len(paths("current")),
+        "outdated": paths("outdated"),
+        "customized": paths("customized") + paths("unreadable"),
+    }
+
+
+def get_installed_copies_status(state_dir: str | Path | None) -> dict[str, Any]:
+    """Which installed relay / skill copies are current, outdated or hand-edited."""
+    del state_dir  # copies live in ~/.claude / ~/.codex / plugin dirs, not the state dir
+    try:
+        return _summarize_installed(_inspect_installed_copies())
+    except Exception as exc:  # status must never fail because of a stray file
+        _LOGGER.warning("Could not inspect installed Dot Agent copies: %s", exc)
+        return {"current": 0, "outdated": [], "customized": [], "error": True}
+
+
+def _write_install_backup(root: Path, items: list[dict[str, Any]]) -> Path:
+    base = root / _INSTALL_BACKUP_DIRNAME
+    base.mkdir(mode=0o700, parents=True, exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S_%fZ")
+    backup_dir = base / stamp
+    backup_dir.mkdir(mode=0o700)
+    manifest: dict[str, str] = {}
+    for index, item in enumerate(items, start=1):
+        path: Path = item["path"]
+        name = f"{index:02d}-{path.parent.name}-{path.name}"
+        fd = os.open(backup_dir / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(item["raw"])
+        manifest[name] = str(path)
+    fd = os.open(backup_dir / "manifest.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        json.dump(manifest, fh, ensure_ascii=False, indent=2)
+        fh.write("\n")
+    old = sorted(p for p in base.iterdir() if p.is_dir() and not p.is_symlink() and _WORKDIR_NAME_RE.match(p.name))
+    for stale in old[:-_INSTALL_BACKUP_KEEP]:
+        shutil.rmtree(stale, ignore_errors=True)
+    return backup_dir
+
+
+def sync_installed_copies(state_dir: str | Path | None) -> dict[str, Any]:
+    """Refresh installed copies from the bundled templates, keeping personal settings.
+
+    Only copies named ``dot-astra`` whose body is a known released template
+    (with at most one personal block) are rewritten; hand-edited ones are
+    reported and left alone. The previous bytes of every rewritten copy go to
+    ``<state>/dot-install-backups/<UTC>/`` first.
+    """
+    root = _root(state_dir)
+    candidates = [path for _, path in _installed_copy_candidates()]
+    result: dict[str, Any] = {"updated": [], "current": 0, "customized": [], "failed": [], "backup_dir": None}
+    if not candidates:
+        return result
+    with MultiFileLock(candidates):
+        items = _inspect_installed_copies()
+        summary = _summarize_installed(items)
+        result["current"], result["customized"] = summary["current"], summary["customized"]
+        updates = [item for item in items if item["state"] == "outdated"]
+        if not updates:
+            return result
+        result["backup_dir"] = str(_write_install_backup(root, updates))
+        for item in updates:
+            path: Path = item["path"]
+            try:
+                if path.read_bytes() != item["raw"]:
+                    result["failed"].append(_display_path(path))
+                    continue
+                atomic_write_text(path, item["rendered"])
+            except OSError:
+                result["failed"].append(_display_path(path))
+                continue
+            result["updated"].append(_display_path(path))
+    return result
+
+
+def flaresolverr_deploy_note(studio_url: str) -> str:
+    """Deploy-prompt step: a local FlareSolverr for Cloudflare-blocked token renewal."""
+    return (
+        "安装本机 FlareSolverr（推荐；续期 Access Token 时 chatgpt.com 偶尔会弹 Cloudflare 验证，"
+        "填了它的地址后 DotWeb2PC 会改由它代为通过，不用再手动登录）："
+        "只监听 `127.0.0.1:8191`（它没有鉴权，绝不能对外暴露），日志级别设为 `LOG_LEVEL=warning`"
+        "（默认 info 会把请求里的 ChatGPT Cookie 写进日志），并设为开机自启。"
+        "有 Docker / Podman 时用官方镜像（支持 x86-64 与 ARM64）："
+        "`docker run -d --name flaresolverr --restart unless-stopped -p 127.0.0.1:8191:8191 -e LOG_LEVEL=warning ghcr.io/flaresolverr/flaresolverr:latest`；"
+        "没有容器时，Windows x64 / Linux x64 用官方发布页 https://github.com/FlareSolverr/FlareSolverr/releases 的可执行包（自带浏览器）；"
+        "其余情况（macOS、ARM Linux）从源码运行：Python 3.11+ 虚拟环境里 `pip install -r requirements.txt`，"
+        "需要已装 Chrome（Linux 也可用 Chromium），Linux 另需 Xvfb，macOS 另需 XQuartz；"
+        "若自动下载的 chromedriver 与本机架构或浏览器主版本不符（ARM 上常见），自备同版本的 chromedriver，"
+        "在启动前把上游 `utils.PATCHED_DRIVER_PATH` 指向它。"
+        "非容器方式都要设环境变量 `HOST=127.0.0.1`（默认会监听 0.0.0.0）和 `LOG_LEVEL=warning`，"
+        "再用计划任务（Windows，登录时启动）、launchd（macOS）或 systemd 用户服务（Linux）自启。"
+        "装好后 `curl -s http://127.0.0.1:8191/` 应返回含 `FlareSolverr is ready!` 的 JSON，"
+        "再在 Studio「多号池」卡片的 FlareSolverr 一栏填 `http://127.0.0.1:8191` 并保存"
+        f"（或带鉴权调用 `POST {studio_url}/api/studio/dot-pool/settings`，请求体 `{{\"flaresolverr_url\": \"http://127.0.0.1:8191\"}}`，令牌从 `<state>/secrets/auth.json` 读取，绝不打印）。"
+        "装不上不影响其余部署：说明原因后跳过，地址留空即保持原来的续期方式。"
+    )
+
+
 SUPPORTED_BROWSERS = _BROWSERS
 DEFAULT_BROWSER = _DEFAULT_BROWSER
 
@@ -1956,6 +2295,7 @@ def build_agent_deploy_prompt(
             "将返回的会话 JSON 手动粘贴导入号池（或运行 `dotctl.py pool import`；切勿把会话 JSON 或 accessToken 明文写入日志、代码或对话）。"
             f"配置 `DOTWEB2PC_STUDIO_URL={studio_url}` 后运行 `dotctl.py pool verify`、`dotctl.py status` 与 `dotctl.py run --dry-run`，"
             "确认 `driver: \"api\"`、`logged_in: true` 且 `composer_ready: true` 自检通过。"
+            + flaresolverr_deploy_note(studio_url)
         )
     elif selected_browser == "builtin":
         studio_url = f"http://127.0.0.1:{eff_studio_port}"
@@ -2080,8 +2420,13 @@ def build_agent_deploy_prompt(
         "   5) 我常用的项目级验证命令或特殊约束。\n"
         "   确认后，将结果分别写入独立的个人版文件：\n"
         f"   - 个人版工作守则：`{eff_kit_dir}/{ASTRA_GUIDE_LOCAL_FILENAME}`（或工作目录 `<DOTBOT_WORK_DIR>/{ASTRA_GUIDE_LOCAL_FILENAME}`，供 `dotctl.py` 每次派发 Astra 生成任务书或发布守则时自动与项目版 `ASTRA-GUIDE.md` 合并）；\n"
-        f"   - 个人版传话配置：`{eff_kit_dir}/{RELAY_LOCAL_FILENAME}`（并合并到最终生效的 `{relay_target}` 传话代理文件末尾的 `{LOCAL_OVERLAY_START}` ... `{LOCAL_OVERLAY_END}` 区块中）。\n"
-        "   说明：个人版工作守则与项目版工作守则分开放，之后升级项目版守则或传话代理时不会被覆盖，使用时自动合并生效。"
+        + (
+            f"   - 个人版传话配置：`{eff_kit_dir}/{RELAY_LOCAL_FILENAME}`（并合并到最终生效的 `{relay_target}` 传话代理文件末尾的 `{LOCAL_OVERLAY_START}` ... `{LOCAL_OVERLAY_END}` 区块中）。\n"
+            if selected_harness == "claude_code"
+            else f"   - 个人版传话配置：`{eff_kit_dir}/{RELAY_LOCAL_FILENAME}`（Codex 的 dot-astra 技能触发时会一并读取它，不要合并进 `RELAY-CODEX.md`）。\n"
+        )
+        + "   说明：个人版工作守则与项目版工作守则分开放，之后升级项目版守则或传话代理时不会被覆盖，使用时自动合并生效；"
+        "升级后在 Studio 点「同步插件」，会把已安装的传话代理与技能副本更新到新版，并保留其中的传话模型、思考强度和个人补充。"
     )
     if selected_browser == "api":
         final_auth_tail = (

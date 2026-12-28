@@ -365,6 +365,72 @@
       : "已切换环境；守则文件未自动同步，请前往设置页检查";
   }
 
+  function safePathList(value) {
+    return Array.isArray(value)
+      ? value.filter(f => typeof f === "string" && f.trim() && !containsSecret(f)).map(f => f.trim())
+      : [];
+  }
+
+  function formatInstalledHint(pluginData, en) {
+    const info = pluginData?.installed_copies;
+    if (!info || typeof info !== "object") return "";
+    const outdated = Array.isArray(info.outdated) ? info.outdated.length : 0;
+    const customized = Array.isArray(info.customized) ? info.customized.length : 0;
+    if (outdated > 0) {
+      return en
+        ? "; " + outdated + " installed relay/skill copies have an update — click Sync Plugin"
+        : "；已安装的 " + outdated + " 份传话/技能副本有新版本，请点击「同步插件」";
+    }
+    if (customized > 0) {
+      return en
+        ? "; " + customized + " installed copies were edited by hand and are left alone on sync"
+        : "；" + customized + " 份已安装副本被手动改过，同步时不会动它";
+    }
+    return "";
+  }
+
+  function formatInstalledSyncNote(response, en) {
+    const sep = en ? "; " : "；";
+    const parts = [];
+    if (typeof response?.sync?.relay_local_created === "string" && response.sync.relay_local_created) {
+      parts.push(en
+        ? "personal relay notes merged into the relay file were saved as RELAY-LOCAL.md"
+        : "传话文件里合并的个人补充已另存为 RELAY-LOCAL.md");
+    }
+    const blockBackup = response?.sync?.relay_block_backup;
+    if (typeof blockBackup === "string" && blockBackup.trim() && !containsSecret(blockBackup)) {
+      parts.push(en
+        ? "personal notes in the relay file differ from RELAY-LOCAL.md; the old file was saved to " + blockBackup.trim() + " — merge what you need into RELAY-LOCAL.md"
+        : "传话文件里的个人补充与 RELAY-LOCAL.md 不一致，旧文件已备份到 " + blockBackup.trim() + "，需要的内容请并入 RELAY-LOCAL.md");
+    }
+    const result = response?.installed_sync;
+    if (result && typeof result === "object") {
+      if (typeof result.error === "string" && result.error) {
+        parts.push(en ? "installed relay/skill copies could not be refreshed, try again later" : result.error);
+      } else {
+        const updated = Array.isArray(result.updated) ? result.updated.length : 0;
+        const customized = safePathList(result.customized);
+        const failed = Array.isArray(result.failed) ? result.failed.length : 0;
+        if (updated) {
+          parts.push(en
+            ? "updated " + updated + " installed relay/skill copies (model, effort and personal notes kept, old files backed up)"
+            : "已更新 " + updated + " 份已安装的传话/技能副本（模型、思考强度和个人补充保持不变，原文件已备份）");
+        }
+        if (customized.length) {
+          parts.push(en
+            ? "left hand-edited copies alone: " + customized.join(", ")
+            : "这些副本被手动改过，没有动：" + customized.join("、"));
+        }
+        if (failed) {
+          parts.push(en
+            ? failed + " copies could not be written (in use, no permission, or edited meanwhile) and were left as they were"
+            : failed + " 份副本没能写入（可能被占用、没有权限或正被修改），原文件未动");
+        }
+      }
+    }
+    return parts.length ? sep + parts.join(sep) : "";
+  }
+
   function formatKitStatus(pluginData, effectiveHarness, lang = "zh") {
     if (!pluginData) return "";
     const en = lang === "en";
@@ -398,7 +464,7 @@
       const unmanagedWarn = en
         ? "Guide files were manually modified and will not be overwritten on environment switch; clicking Sync Plugin will back them up first before overwriting"
         : "守则文件已被手动修改，切换环境不会覆盖；点同步插件会先备份再覆盖";
-      return base ? base + (en ? " — " : "；") + unmanagedWarn : unmanagedWarn;
+      return (base ? base + (en ? " — " : "；") + unmanagedWarn : unmanagedWarn) + formatInstalledHint(pluginData, en);
     }
     let text = base;
     if (kit !== effectiveHarness) {
@@ -408,7 +474,7 @@
     } else if (pluginData.kit_needs_update === true) {
       text += en ? " (update available — click Sync Plugin)" : "（有新版本，请点击「同步插件」）";
     }
-    return text;
+    return text + formatInstalledHint(pluginData, en);
   }
 
   function formatApiErrorMessage(reason, { path = "", ok = false, status = 0 } = {}) {
@@ -1394,15 +1460,16 @@
           } else if (!silent) {
             if (patch.action) {
               const backupDir = response?.sync?.backup_dir || data?.sync?.backup_dir;
+              const installedNote = formatInstalledSyncNote(response, isEn());
               if (typeof backupDir === "string" && backupDir.trim() && !containsSecret(backupDir)) {
                 notify(tr("已同步 Dot 工具包") +
-                  (isEn() ? " (backup: " + backupDir.trim() + ")" : "（已备份至：" + backupDir.trim() + "）"));
+                  (isEn() ? " (backup: " + backupDir.trim() + ")" : "（已备份至：" + backupDir.trim() + "）") + installedNote);
               } else {
-                notify(tr("已同步 Dot 工具包"));
+                notify(tr("已同步 Dot 工具包") + installedNote);
               }
             } else if (patch.harness && Object.keys(patch).length === 1) {
               if (desiredHarness === null) {
-                notify(tr("已切换开发环境"));
+                notify(tr("已切换开发环境") + formatInstalledSyncNote(response, isEn()));
               }
             } else {
               notify(tr("已保存 Dot 插件设置"));

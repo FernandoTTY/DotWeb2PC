@@ -13,6 +13,11 @@ import unicodedata
 from cosmos_mcp.core.fs_tx import MultiFileLock, atomic_write_json, atomic_write_text
 
 _MAX_KNOWN_MARKETPLACES_BYTES = 256 * 1024
+_MAX_PROJECT_LIST_BYTES = 32 * 1024 * 1024
+_MAX_PROJECT_ROOTS = 500
+_MAX_AGENT_HEAD_BYTES = 2 * 1024 * 1024
+_AGENT_NAME_LINE = re.compile(r"""^name[ \t]*:[ \t]*(["']?)dot-astra\1[ \t]*(?:#.*)?$""")
+_CODEX_PROJECT_HEADER = re.compile(r"""^[ \t]*\[projects\.(?:"((?:[^"\\]|\\.)*)"|'([^']*)')\][ \t]*(?:#.*)?$""", re.M)
 
 
 class RelayRestoreError(OSError):
@@ -335,6 +340,103 @@ def _is_safe_agent_candidate(candidate: Path, allowed_root: Path) -> bool:
         return False
 
 
+def codex_home() -> Path:
+    raw = os.environ.get("CODEX_HOME", "").strip()
+    return Path(raw).expanduser() if raw else Path.home() / ".codex"
+
+
+def _read_small_file(path: Path, limit: int) -> bytes | None:
+    try:
+        st = path.stat()
+        if not stat.S_ISREG(st.st_mode) or st.st_size > limit:
+            return None
+        return path.read_bytes()
+    except OSError:
+        return None
+
+
+def known_project_roots() -> list[Path]:
+    """Project directories Claude Code (~/.claude.json) or Codex (config.toml) has opened."""
+    names: list[str] = []
+    raw = _read_small_file(Path.home() / ".claude.json", _MAX_PROJECT_LIST_BYTES)
+    if raw is not None:
+        try:
+            data = json.loads(raw.decode("utf-8-sig"))
+        except (ValueError, UnicodeError):
+            data = None
+        projects = data.get("projects") if isinstance(data, dict) else None
+        if isinstance(projects, dict):
+            names.extend(k for k in projects if isinstance(k, str))
+    raw = _read_small_file(codex_home() / "config.toml", _MAX_PROJECT_LIST_BYTES)
+    if raw is not None:
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeError:
+            text = ""
+        for match in _CODEX_PROJECT_HEADER.finditer(text):
+            if match.group(1) is None:
+                names.append(match.group(2))
+                continue
+            try:
+                names.append(json.loads('"' + match.group(1) + '"'))
+            except ValueError:
+                continue
+    roots: list[Path] = []
+    for name in dict.fromkeys(names):
+        root = Path(name)
+        if not root.is_absolute() or ".." in root.parts:
+            continue
+        try:
+            if not root.is_dir():
+                continue
+        except OSError:
+            continue
+        roots.append(root)
+        if len(roots) >= _MAX_PROJECT_ROOTS:
+            break
+    return roots
+
+
+def _named_dot_astra(path: Path) -> bool:
+    raw = _read_small_file(path, _MAX_AGENT_HEAD_BYTES)
+    if raw is None:
+        return False
+    try:
+        lines = raw.decode("utf-8-sig").splitlines()
+    except UnicodeError:
+        return False
+    if not lines or lines[0].rstrip() != "---":
+        return False
+    for line in lines[1:]:
+        if line.rstrip() in ("---", "..."):
+            return False
+        if _AGENT_NAME_LINE.match(line):
+            return True
+    return False
+
+
+def _plain_agent_paths() -> list[Path]:
+    """dot-astra.md the Agent deploy prompt installed: user level and every known project."""
+    found: list[Path] = []
+    for claude_dir in [Path.home() / ".claude", *(r / ".claude" for r in known_project_roots())]:
+        agents_dir = claude_dir / "agents"
+        try:
+            if not agents_dir.is_dir():
+                continue
+            agents_resolved = agents_dir.resolve()
+        except OSError:
+            continue
+        cand = agents_dir / "dot-astra.md"
+        if _is_safe_agent_candidate(cand, agents_resolved) and _named_dot_astra(cand):
+            found.append(cand)
+    return found
+
+
+def installed_relay_agent_paths() -> list[Path]:
+    """Every installed Claude Code copy of the dot-astra relay agent (plain + plugin)."""
+    return _agent_paths([*_plain_agent_paths(), *_agent_paths(None)])
+
+
 def _agent_paths(paths: Iterable[str | Path] | None) -> list[Path]:
     if paths is None:
         found: list[Path] = []
@@ -387,7 +489,15 @@ def _agent_paths(paths: Iterable[str | Path] | None) -> list[Path]:
         paths = found
     elif isinstance(paths, (str, Path)):
         paths = [paths]
-    return list(dict.fromkeys(Path(p).expanduser() for p in paths))
+    unique: dict[str, Path] = {}
+    for raw_path in paths:
+        path = Path(raw_path).expanduser()
+        try:
+            key = str(path.resolve())
+        except OSError:
+            key = str(path)
+        unique.setdefault(key, path)
+    return list(unique.values())
 
 
 _YAML_KEY = re.compile(r"""( *)(["']?)([A-Za-z_][A-Za-z0-9_.-]*)\2 *:(?= |$) *""")
@@ -532,8 +642,14 @@ def set_dot_relay_config(
         raise ValueError("传话思考强度或配置状态无效。")
     path, other = _relay_path(relay_config_path), _settings_path(settings_path)
     agents = [] if selected_harness == "codex" else _agent_paths(plugin_agent_paths)
+    # Plain installs are reached too, but best effort: one odd project copy
+    # (unusual YAML, read-only folder) must not block saving the relay model.
+    plain: list[Path] = []
+    if selected_harness != "codex" and plugin_agent_paths is None:
+        taken = {p.resolve() for p in agents}
+        plain = [p for p in _plain_agent_paths() if p.resolve() not in taken]
     targets = [path, other, *agents]
-    with MultiFileLock(targets):
+    with MultiFileLock([*targets, *plain]):
         _validate_targets(targets)
         settings, _ = _read_object(other)
         previous, _ = _read_object(path)
@@ -557,6 +673,16 @@ def set_dot_relay_config(
         except (FileNotFoundError, UnicodeError):
             raise ValueError("Agent 副本缺失或不是有效的 UTF-8 文件。") from None
         edits = {p: _frontmatter(raw, relay_model, relay_effort) for p, raw in originals.items()}
+        for p in plain:
+            try:
+                if p.is_symlink() or not os.access(p.parent, os.W_OK) or not os.access(p, os.W_OK):
+                    continue
+                raw_b = p.read_bytes()
+                raw = raw_b.decode("utf-8")
+                edits[p] = _frontmatter(raw, relay_model, relay_effort)
+            except (OSError, UnicodeError, ValueError):
+                continue
+            original_bytes[p], originals[p] = raw_b, raw
         written: list[Path] = []
         try:
             for p, text in edits.items():

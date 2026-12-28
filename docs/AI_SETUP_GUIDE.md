@@ -24,11 +24,11 @@
 
 回到向导点「测试连接」，再点「复制首句唤醒词」，在 Dot 新对话中发送（默认 `@DotWeb2PC 调用 pc_get_status`）。核对返回的设备与开放目录。只有两项都正确，才算接通。
 
-**直连 API 的隐私边界**：直连 API 模式可能从登录会话自动读取 Access Token，改用 API 收发消息，并在到期前尝试自动续期。MCP 插件授权与会话访问是两件事。不要把密码、Token、Cookie 或配对码发到聊天里。 详见[隐私说明](../PRIVACY.md)。
+**直连 API 的隐私边界**：直连 API 模式可能从登录会话自动读取 Access Token，改用 API 收发消息，并在到期前尝试自动续期。MCP 插件授权与会话访问是两件事。不要把密码、Token、Cookie 或配对码发到聊天里。如果在「多号池」填了 FlareSolverr 地址，续期遇到 Cloudflare 验证时会把该号的 ChatGPT 会话 Cookie（不含 Cloudflare 自己的 Cookie）发给这个地址，所以只填本机（`127.0.0.1`）上的 FlareSolverr。 详见[隐私说明](../PRIVACY.md)。
 
 ### 7 项内置插件与 `dotctl` 清理规则
 
-「设置 → 模型与 Dot 插件」（`#settings/claude-dot`）提供 7 项默认开启的内置优化：Astra 工作守则、VPS 隧道隔离、Dot 用量归因、开发权限保持、浏览器自检、Mac 工具链桥接（`onmac`）和 Windows 工具链桥接（`onwin`）。按需调整后点「同步插件」。开发权限保持不会自动提升权限。
+「设置 → 模型与 Dot 插件」（`#settings/claude-dot`）提供 7 项默认开启的内置优化：Astra 工作守则、VPS 隧道隔离、Dot 用量归因、开发权限保持、浏览器自检、Mac 工具链桥接（`onmac`）和 Windows 工具链桥接（`onwin`）。按需调整后点「同步插件」；升级后点一次，还会把已安装的传话代理与技能副本更新到新版，保留其中的传话模型、思考强度和个人补充（手动改过的副本不会动）。开发权限保持不会自动提升权限。
 
 - `dotctl wait TID` 等待本轮结果，不清理 scratch。退出码 3 表示仍在进行，可用原任务号继续等待；`--quiet` 不带数字时只隐藏进度提示。
 - `dotctl close TID` 结单后立即尝试清理该任务已核实完成的临时目录。先把交付物移出 scratch。缺核对码时，默认保留对应目录；只有人工核实后才考虑本次结单的 `--force-clean`。要保留全部临时文件，用 `dotctl close TID --keep-scratch`，后续批量清理也会跳过。

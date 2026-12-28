@@ -4630,7 +4630,9 @@ class BundledDotCtlAndDeployPromptTest(unittest.TestCase):
                     "本机环境 DIY 补齐",
                     "ASTRA-GUIDE.local.md",
                     "RELAY-LOCAL.md",
-                    "<!-- LOCAL-OVERLAY-START -->",
+                    # Claude Code merges RELAY-LOCAL into the agent file; the
+                    # Codex skill reads RELAY-LOCAL.md on its own.
+                    "<!-- LOCAL-OVERLAY-START -->" if harness == "claude_code" else "不要合并进 `RELAY-CODEX.md`",
                     "虚拟机 / WSL",
                     "共享目录映射",
                     "@DotWeb2PC",

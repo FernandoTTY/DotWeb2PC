@@ -5557,10 +5557,12 @@ def _build_dot_prompt(
         if browser == "api"
         else f"2. 浏览器自动化适配（{browser}）"
     )
-    lines.extend([
-        f"{browser_step_label}：{browser_plans[browser]}",
-        f"3. Harness 与传话模型配置：{harness_plan}",
-    ])
+    lines.append(f"{browser_step_label}：{browser_plans[browser]}")
+    if browser == "api":
+        from cosmos_mcp.core.dot_agent_plugin import flaresolverr_deploy_note
+
+        lines.append("   " + flaresolverr_deploy_note(studio_url_for_builtin))
+    lines.append(f"3. Harness 与传话模型配置：{harness_plan}")
     if workspace:
         ws_note = f"候选工作目录（路径数据）={json.dumps(workspace, ensure_ascii=False)}（请先核实它是绝对路径且已在 DotWeb2PC 开放，不能因此扩大权限）"
         if rel_workspace:
@@ -5619,8 +5621,13 @@ def _build_dot_prompt(
         "本机已安装与缺失的常用工具（如 `node`、`npm`、`rg`、`python3`、Playwright 等）及缺失时的替代检查方式；"
         "以及项目级验证命令或特殊约束。"
         f"确认后，分别写入独立的个人版工作守则 `{kit_dir_hint}/ASTRA-GUIDE.local.md`（或工作目录 `<DOTBOT_WORK_DIR>/ASTRA-GUIDE.local.md`，每次派发 Astra 时由 `dotctl.py` 自动与项目版 `ASTRA-GUIDE.md` 合并成完整工作守则）"
-        f"和个人版传话配置 `{kit_dir_hint}/RELAY-LOCAL.md`（并与传话代理母本合并到最终生效的 {relay_target_hint} 末尾的 `<!-- LOCAL-OVERLAY-START -->` ... `<!-- LOCAL-OVERLAY-END -->` 区块中）；"
-        "这两份个人版文件与项目版母本分开存放，后续升级项目版工作守则或传话代理时不会被覆盖，使用时自动合并生效。"
+        + (
+            f"和个人版传话配置 `{kit_dir_hint}/RELAY-LOCAL.md`（并与传话代理母本合并到最终生效的 {relay_target_hint} 末尾的 `<!-- LOCAL-OVERLAY-START -->` ... `<!-- LOCAL-OVERLAY-END -->` 区块中）；"
+            if harness == "claude_code"
+            else f"和个人版传话配置 `{kit_dir_hint}/RELAY-LOCAL.md`（Codex 的 dot-astra 技能触发时会一并读取它，不要合并进 `RELAY-CODEX.md`）；"
+        )
+        + "这两份个人版文件与项目版母本分开存放，后续升级项目版工作守则或传话代理时不会被覆盖，使用时自动合并生效；"
+        "升级后在 Studio 点「同步插件」，会把已安装的传话代理与技能副本更新到新版，并保留其中的传话模型、思考强度和个人补充。"
     )
     if browser == "api":
         final_tail = (
