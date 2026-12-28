@@ -16,6 +16,7 @@ import contextlib
 import ctypes
 from dataclasses import dataclass
 import hashlib
+import http.client
 import inspect
 import json
 import logging
@@ -814,10 +815,14 @@ def compute_crash_backoff_sec(consecutive_failures: int) -> float:
 
 
 def probe_local_healthz(port: int, timeout_sec: float = 4.0) -> Optional[Dict[str, Any]]:
-    """Direct loopback `/healthz` check bypassing system HTTP proxy."""
+    """Direct loopback `/healthz` check bypassing system HTTP proxy.
+
+    Uses `http.client` rather than `urllib.request.build_opener`: the supervisor calls this every 15s for its whole
+    lifetime, and each opener loads the full CA bundle into an SSLContext trapped in an opener<->handler reference
+    cycle, which leaked ~335 KB per call (~2 GB/day).
+    """
     if not port or int(port) <= 0:
         return None
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     tcp_probe_sec = min(0.25, max(0.05, float(timeout_sec)))
     for attempt in range(2):
         try:
@@ -828,13 +833,15 @@ def probe_local_healthz(port: int, timeout_sec: float = 4.0) -> Optional[Dict[st
                 time.sleep(0.08)
                 continue
             return None
-        req = urllib.request.Request(
-            f"http://127.0.0.1:{int(port)}/healthz",
-            headers={"Accept": "application/json", "Host": f"127.0.0.1:{int(port)}"},
-        )
         try:
-            with opener.open(req, timeout=timeout_sec) as resp:
-                if int(getattr(resp, "status", 200)) == 200:
+            with contextlib.closing(
+                http.client.HTTPConnection("127.0.0.1", int(port), timeout=timeout_sec)
+            ) as conn:
+                conn.request("GET", "/healthz", headers={"Accept": "application/json", "Connection": "close"})
+                resp = conn.getresponse()
+                if resp.status >= 300:
+                    raise http.client.HTTPException(f"/healthz returned HTTP {resp.status}")
+                if resp.status == 200:
                     doc = json.loads(resp.read().decode("utf-8", errors="replace"))
                     if isinstance(doc, dict) and doc.get("status") == "ok":
                         return doc

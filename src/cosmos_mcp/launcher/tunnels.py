@@ -361,6 +361,17 @@ def _build_url_opener(
     return urllib.request.build_opener(urllib.request.ProxyHandler({}), *extra)
 
 
+def _release_url_openers(openers: Sequence[Any]) -> None:
+    """Break the `OpenerDirector` <-> handler reference cycle so each SSLContext is freed immediately.
+
+    An SSLContext holds hundreds of KB of native CA data that Python's cyclic GC cannot see, so openers built on a
+    timer otherwise pile up in the resident supervisor. Only call this once the openers will not be used again.
+    """
+    for op in openers:
+        for handler in list(getattr(op, "handlers", None) or ()):
+            handler.parent = None
+
+
 def ensure_cloudflared_binary(
     bin_dir: Path,
     *,
@@ -601,7 +612,6 @@ def probe_doh_hostname_resolved(
     except Exception:
         pass
 
-    direct_opener = _build_url_opener(use_proxy=False)
     for ep in doh_endpoints:
         q = urlencode({"name": clean_host, "type": "A"})
         sep = "&" if "?" in ep else "?"
@@ -624,7 +634,7 @@ def probe_doh_hostname_resolved(
             if detect_configured_proxy("https", target_host=ep_host):
                 with contextlib.suppress(Exception):
                     cand_openers.append(_build_url_opener(use_proxy=True, target_host=ep_host))
-            cand_openers.append(direct_opener)
+            cand_openers.append(_build_url_opener(use_proxy=False))
             for cand_op in cand_openers:
                 fresh_req = urllib.request.Request(
                     ep_url,
@@ -636,6 +646,7 @@ def probe_doh_hostname_resolved(
                     break
                 except Exception:
                     continue
+            _release_url_openers(cand_openers)
         if not raw:
             continue
         try:
@@ -2598,6 +2609,7 @@ def probe_public_healthz_end_to_end(
         target_url,
         headers={"Accept": "application/json", "User-Agent": "Cosmos-MCP-Probe/1.0"},
     )
+    openers_to_try: List[urllib.request.OpenerDirector] = []
     try:
         if opener is not None:
             code, raw = opener(req, timeout_sec)
@@ -2606,7 +2618,6 @@ def probe_public_healthz_end_to_end(
             https_handler = urllib.request.HTTPSHandler(context=ctx)
             parsed_pb = urlsplit(clean)
             host_low = (parsed_pb.hostname or "").strip().lower()
-            openers_to_try: List[urllib.request.OpenerDirector] = []
             if host_low not in ("127.0.0.1", "::1", "localhost"):
                 sys_proxy = detect_configured_proxy(parsed_pb.scheme or "https", target_host=host_low)
                 if sys_proxy:
@@ -2722,6 +2733,8 @@ def probe_public_healthz_end_to_end(
                 "无法访问公网 /healthz：请检查 ① 域名解析是否已生效；② 固定域名 Tunnel Token 或 SSH 反向隧道是否已连通；③ 443 端口是否放行。",
             ],
         }
+    finally:
+        _release_url_openers(openers_to_try)
 
 
 # ---------------------------------------------------------------------------
